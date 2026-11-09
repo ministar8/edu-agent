@@ -12,7 +12,7 @@ from types import SimpleNamespace
 import pytest
 
 from agents.orchestration.state import SpecialistRunError, SupervisorRunError
-from service.service import _mark_failed
+from service.guard import _mark_failed
 
 
 class _StubAgent:

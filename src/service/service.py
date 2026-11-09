@@ -1,77 +1,39 @@
-"""FastAPI 服务：暴露多 Agent 问答（token/message 双流式）与 JWT 认证。"""
+"""FastAPI 应用装配：lifespan、中间件、错误契约、路由挂载与静态资源。
 
-import asyncio
-import json
+本模块只做"把各部件装成一个 app"，不含业务路由：
+
+- 业务路由 → ``service.routes``
+- SSE 生成器 → ``service.stream``
+- 图调用编排与失败守卫 → ``service.guard``
+- 认证 → ``service.auth``
+"""
+
 import logging
 import warnings
-from collections.abc import AsyncGenerator, Mapping
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
-from uuid import uuid4
 
-from fastapi import APIRouter, Depends, FastAPI, HTTPException, status
+from fastapi import FastAPI, Request, status
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
 from fastapi.staticfiles import StaticFiles
 from langchain_core._api import LangChainBetaWarning
-from langchain_core.messages import (
-    AIMessage,
-    BaseMessage,
-    HumanMessage,
-    SystemMessage,
-)
-from langchain_core.runnables import RunnableConfig
-from langgraph.types import Command
 
-from agents import DEFAULT_AGENT, get_agent, get_all_agent_info
-from agents import agents as agent_registry
-from agents.orchestration.state import stage_of
+from agents import get_agent, get_all_agent_info
 from core import settings
-from db import User, init_db
+from db import init_db
 from memory import initialize_database, initialize_store
 from memory.retention import acleanup_all_student_episodes
 from memory.runtime import set_store
 from memory.safe import safe_remember
-from prompts import PROMPT_SET_VERSION
-from schema import (
-    ChatHistory,
-    ChatHistoryInput,
-    ChatMessage,
-    ServiceMetadata,
-    StreamInput,
-    UserInput,
-    UserThreads,
-    UserThreadsInput,
-)
-from service._sse import (  # noqa: F401  供 stream 路由与本模块使用
-    _HANDOFF_BACK_PREFIXES,
-    _collect_stream_messages,
-    _create_ai_message,
-    _is_user_visible_message,
-    _last_user_visible_message,
-    _normalize_messages,
-    _token_sse,
-)
-from service.auth import get_current_user
 from service.auth import router as auth_router
-from service.errors import (
-    CODE_INVALID_CONFIG,
-    CODE_THREAD_NOT_FOUND,
-    CODE_UNKNOWN_AGENT,
-    bad_request,
-    internal_error,
-    not_found,
-)
+from service.errors import CODE_VALIDATION
 from service.health import collect_health
-from service.metrics import collect_metrics
-from service.threads import list_user_threads
-from service.utils import (
-    ensure_model_available,
-    langchain_to_chat_message,
-    messages_from_checkpoint,
-)
+from service.routes import router
 
 logger = logging.getLogger(__name__)
 
@@ -84,16 +46,14 @@ def custom_generate_unique_id(route: APIRoute) -> str:
     return route.name
 
 
-def _resolve_agent(agent_id: str) -> Any:
-    """按路径取 agent 图；未注册时返回 404，避免 KeyError 变成 500。"""
-    if agent_id not in agent_registry:
-        raise not_found(CODE_UNKNOWN_AGENT, f"Unknown agent: {agent_id}")
-    return get_agent(agent_id)
-
-
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     """启动时初始化追踪、建表，并把 checkpointer / store 挂到各 agent。"""
+    # 配置错误必须在启动期暴露：缺 JWT_SECRET 时注册/登录必然 500，
+    # 与其让第一个用户撞上，不如让进程直接起不来（容器也会立即重启告警）。
+    if not settings.JWT_SECRET:
+        raise RuntimeError("JWT_SECRET 未配置，服务拒绝启动（无法签发访问令牌）")
+
     if settings.export_langsmith_env():
         if settings.LANGCHAIN_API_KEY:
             logger.info(
@@ -126,6 +86,27 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
 
 app = FastAPI(lifespan=lifespan, generate_unique_id_function=custom_generate_unique_id)
 
+
+@app.exception_handler(RequestValidationError)
+async def _on_validation_error(_request: Request, exc: RequestValidationError) -> JSONResponse:
+    """把入参校验失败统一成 {code, message} 契约，且不回显原始输入。
+
+    FastAPI 默认返回 ``detail=list``，每条还带 ``input`` 字段 —— 注册/登录时
+    密码等敏感值会原样进入响应体。这里只保留定位信息（loc/msg/type）。
+    """
+    errors = [{"loc": list(e["loc"]), "msg": e["msg"], "type": e["type"]} for e in exc.errors()]
+    return JSONResponse(
+        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+        content={
+            "detail": {
+                "code": CODE_VALIDATION,
+                "message": "请求参数校验失败",
+                "errors": errors,
+            }
+        },
+    )
+
+
 _origins = [o.strip() for o in settings.CORS_ORIGINS.split(",") if o.strip()]
 app.add_middleware(
     CORSMiddleware,
@@ -134,374 +115,6 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-
-router = APIRouter()
-
-
-@router.get("/info")
-async def info(_current_user: User = Depends(get_current_user)) -> ServiceMetadata:
-    """服务元数据：可用 agents 与 models。
-
-    **需要认证**：未认证时不应暴露部署结构（agent 清单、模型清单、默认模型）。
-    这也让"服务是否在线"不再是匿名可探测的。
-
-    形参名带下划线：依赖只用于鉴权，值本身不用。
-    """
-    models = list(settings.AVAILABLE_MODELS)
-    models.sort()
-    return ServiceMetadata(
-        agents=get_all_agent_info(),
-        models=models,
-        default_agent=DEFAULT_AGENT,
-        default_model=settings.DEFAULT_MODEL,
-    )
-
-
-@router.get("/metrics")
-async def metrics() -> dict[str, Any]:
-    """运行时观测指标：缓存命中率等（JSON）。
-
-    **为什么不放 `/health`**：`/health` 被 Docker healthcheck 使用，
-    要并发探测 embedding / reranker / chromadb 三个外部依赖，**必须快**；
-    而缓存命中率是**运行统计**不是**依赖健康**，混进去会让 healthcheck
-    语义模糊、payload 变重，采集方也可能误判。
-
-    **为什么不是 Prometheus 文本格式**：本项目没有 Prometheus 采集端，
-    返回 JSON 便于运维与前端直接查看，也便于测试断言。
-    若将来接入 Prometheus，应另开**无前缀**的 `/metrics` 用文本格式，
-    避免与这个 JSON 端点冲突。
-    """
-    return collect_metrics()
-
-
-def _check_thread_owner(
-    metadata: Mapping[str, Any] | None,
-    user_id: str,
-    agent_id: str,
-    *,
-    has_history: bool = False,
-) -> None:
-    """校验 thread 归属，不匹配时按「不存在」处理，避免泄漏他人会话是否存在。
-
-    thread_id 由客户端提供，等同于 bearer capability：若不校验，拿到别人的 thread_id
-    即可读取并续写其会话。新建 thread 尚无 checkpoint（metadata 为空且无历史）时放行；
-    但若 thread 已有历史却缺 metadata，说明归属信息缺失，同样拒绝。
-    """
-    if not metadata:
-        if has_history:
-            raise not_found(CODE_THREAD_NOT_FOUND, "对话不存在")
-        return
-    if metadata.get("user_id") != user_id or metadata.get("agent_id") != agent_id:
-        raise not_found(CODE_THREAD_NOT_FOUND, "对话不存在")
-
-
-async def _handle_input(
-    user_input: UserInput, agent: Any, agent_id: str, user_id: str
-) -> tuple[dict[str, Any], str, str]:
-    """组装 agent 调用参数，并处理 interrupt 恢复；返回 (kwargs, run_id, task_id)。
-
-    ``request_id`` 由服务端生成并写入 ``configurable``：MVP 不做客户端幂等，
-    但它让 ``prepare_task`` 能算出稳定 task_id，供失败守卫使用。
-    """
-    run_id = uuid4()
-    thread_id = user_input.thread_id or str(uuid4())
-    request_id = str(uuid4())
-    task_id = f"{thread_id}:{request_id}"
-
-    configurable: dict[str, Any] = {
-        "thread_id": thread_id,
-        "user_id": user_id,
-        "request_id": request_id,
-    }
-    if user_input.model is not None:
-        ensure_model_available(user_input.model)
-        configurable["model"] = user_input.model
-
-    if user_input.agent_config:
-        reserved_keys = {"thread_id", "user_id", "model", "request_id"}
-        if overlap := reserved_keys & user_input.agent_config.keys():
-            raise bad_request(
-                CODE_INVALID_CONFIG, f"agent_config contains reserved keys: {overlap}"
-            )
-        configurable.update(user_input.agent_config)
-
-    config = RunnableConfig(
-        configurable=configurable,
-        recursion_limit=settings.AGENT_RECURSION_LIMIT,
-        metadata={
-            "user_id": user_id,
-            "agent_id": agent_id,
-            "prompt_set_version": PROMPT_SET_VERSION,
-        },
-        run_id=run_id,
-    )
-
-    state = await agent.aget_state(config=config)
-    # 先校验归属再决定是否恢复/续写，防止他人 thread 被读取或追加
-    has_history = bool(state.values and state.values.get("messages"))
-    _check_thread_owner(state.metadata, user_id, agent_id, has_history=has_history)
-    interrupted_tasks = [
-        task for task in state.tasks if hasattr(task, "interrupts") and task.interrupts
-    ]
-
-    input: Command | dict[str, Any]
-    if interrupted_tasks:
-        input = Command(resume=user_input.message)
-    else:
-        input = {"messages": [HumanMessage(content=user_input.message)]}
-
-    return {"input": input, "config": config}, str(run_id), task_id
-
-
-async def _mark_failed(agent: Any, config: RunnableConfig, task_id: str, exc: Exception) -> None:
-    """把未闭环的任务标记为 failed。
-
-    两道守卫（缺一不可）：
-    ① ``task_id`` —— 同 thread 并发时，读到的可能是另一个请求的 State；
-    ② ``task_status`` —— 已经 completed 的任务，不能被响应/传输层异常改写。
-
-    图内节点抛异常时它返回的 update 不会提交，所以只能由图外的服务层写。
-    """
-    try:
-        current = await agent.aget_state(config=config)
-        values = current.values or {}
-        if values.get("task_id") != task_id:
-            return
-        if values.get("task_status") in ("completed", "failed"):
-            return
-        await agent.aupdate_state(
-            config,
-            {
-                "task_status": "failed",
-                "error": {
-                    "code": "GRAPH_RUN_FAILED",
-                    "message": str(exc)[:500],
-                    # prepare / finalize 由节点自写；图运行失败按包装类型分段（§4.5/§5.4）
-                    "stage": stage_of(exc),
-                    "recoverable": False,
-                },
-            },
-        )
-    except Exception:
-        # 标记失败本身失败时不能掩盖原始异常：只记日志
-        logger.error("mark task failed unsuccessful: task_id=%s", task_id, exc_info=True)
-
-
-@router.post("/{agent_id}/invoke", operation_id="invoke_with_agent_id")
-@router.post("/invoke")
-async def invoke(
-    user_input: UserInput,
-    current_user: User = Depends(get_current_user),
-    agent_id: str = DEFAULT_AGENT,
-) -> ChatMessage:
-    """单次调用 agent，返回最后一条消息。
-
-    未指定 agent_id 时使用默认 agent；路径形式为 `/{agent_id}/invoke`。
-    """
-    agent = _resolve_agent(agent_id)
-    kwargs, run_id, task_id = await _handle_input(user_input, agent, agent_id, str(current_user.id))
-    try:
-        response_events: list[tuple[str, Any]] = await agent.ainvoke(**kwargs, stream_mode=["updates", "values"])  # type: ignore[no-matching-overload]  # fmt: skip
-    except asyncio.CancelledError:
-        raise  # 客户端断开 ≠ 任务失败
-    except Exception as e:
-        # 只包图调用：之后的响应构建/序列化失败不属于任务失败
-        await _mark_failed(agent, kwargs["config"], task_id, e)
-        logger.error("Invoke failed: %s", e)
-        raise internal_error("Unexpected error") from e
-
-    try:
-        # Supervisor 分派给子 Agent 时，最后一条事件可能是 updates 类型（仅含节点级更新），
-        # 而非 values 类型（含完整 messages）。需从后向前找到最后一条 values 事件。
-        response_type: str | None = None
-        response: Any = None
-        for rt, r in reversed(response_events):
-            if rt == "values":
-                response_type, response = rt, r
-                break
-        if response_type is None:
-            # 兜底：使用最后一条事件
-            response_type, response = response_events[-1]
-        if "__interrupt__" in response:
-            output = langchain_to_chat_message(
-                AIMessage(content=response["__interrupt__"][0].value)
-            )
-        elif response_type == "values":
-            output = langchain_to_chat_message(_last_user_visible_message(response["messages"]))
-        else:
-            raise ValueError(f"Unexpected response type: {response_type}")
-        output.run_id = run_id
-        return output
-    except Exception as e:
-        logger.error("Invoke response build failed: %s", e)
-        raise internal_error("Unexpected error") from e
-
-
-async def message_generator(
-    user_input: StreamInput,
-    agent: Any,
-    kwargs: dict[str, Any],
-    run_id: str,
-    task_id: str,
-) -> AsyncGenerator[str, None]:
-    """SSE 消息生成器：区分 token 流与 message 流。
-
-    agent / kwargs / run_id 由路由预先解析后传入 —— 这样鉴权失败、model 不可用等错误
-    能在流开始前以正常的 HTTP 状态码返回，而不是变成流中途断开。
-    """
-    # 同一条消息会经内层与外层节点重复上报，按消息 ID 全局去重
-    seen_ids: set[str] = set()
-    try:
-        async for stream_event in agent.astream(  # type: ignore[no-matching-overload]
-            **kwargs, stream_mode=["updates", "messages", "custom"], subgraphs=True
-        ):
-            if not isinstance(stream_event, tuple):
-                continue
-            if len(stream_event) == 3:
-                _, stream_mode, event = stream_event
-            else:
-                stream_mode, event = stream_event
-
-            processed_messages = _normalize_messages(_collect_stream_messages(stream_mode, event))
-
-            for message in processed_messages:
-                if not _is_user_visible_message(message):
-                    continue
-                msg_id = getattr(message, "id", None)
-                if msg_id and msg_id in seen_ids:
-                    continue
-                if msg_id:
-                    seen_ids.add(msg_id)
-                try:
-                    chat_message = langchain_to_chat_message(message)
-                    chat_message.run_id = run_id
-                except Exception as e:
-                    logger.error("Error parsing message: %s", e)
-                    yield f"data: {json.dumps({'type': 'error', 'content': 'Unexpected error'})}\n\n"
-                    continue
-                if chat_message.type == "human" and chat_message.content == user_input.message:
-                    continue
-                if chat_message.content.startswith(_HANDOFF_BACK_PREFIXES):
-                    continue
-                yield f"data: {json.dumps({'type': 'message', 'content': chat_message.model_dump()})}\n\n"
-
-            if stream_mode == "messages":
-                for frame in _token_sse(event, user_input):
-                    yield frame
-    except Exception as e:
-        # 终态守卫在 _mark_failed 里：finalize 已写 completed 的不会被改写。
-        await _mark_failed(agent, kwargs["config"], task_id, e)
-        logger.error("Error in message generator: %s", e)
-        yield f"data: {json.dumps({'type': 'error', 'content': 'Internal server error'})}\n\n"
-    finally:
-        yield "data: [DONE]\n\n"
-
-
-def _sse_response_example() -> dict[int | str, Any]:
-    return {
-        status.HTTP_200_OK: {
-            "description": "Server Sent Event Response",
-            "content": {
-                "text/event-stream": {
-                    "example": "data: {'type': 'token', 'content': 'Hello'}\n\ndata: [DONE]\n\n",
-                    "schema": {"type": "string"},
-                }
-            },
-        }
-    }
-
-
-@router.post(
-    "/{agent_id}/stream",
-    response_class=StreamingResponse,
-    responses=_sse_response_example(),
-    operation_id="stream_with_agent_id",
-)
-@router.post("/stream", response_class=StreamingResponse, responses=_sse_response_example())
-async def stream(
-    user_input: StreamInput,
-    current_user: User = Depends(get_current_user),
-    agent_id: str = DEFAULT_AGENT,
-) -> StreamingResponse:
-    """流式返回 agent 响应（含中间消息与 token）。
-
-    未指定 agent_id 时使用默认 agent；路径形式为 `/{agent_id}/stream`。
-    """
-    agent = _resolve_agent(agent_id)
-    # 先解析参数（含归属校验），再开始流，保证错误以 4xx 返回而非流中断
-    kwargs, run_id, task_id = await _handle_input(user_input, agent, agent_id, str(current_user.id))
-    return StreamingResponse(
-        message_generator(user_input, agent, kwargs, run_id, task_id),
-        media_type="text/event-stream",
-    )
-
-
-@router.post("/{agent_id}/history", operation_id="history_with_agent_id")
-@router.post("/history")
-async def history(
-    input: ChatHistoryInput,
-    current_user: User = Depends(get_current_user),
-    agent_id: str = DEFAULT_AGENT,
-) -> ChatHistory:
-    """获取某 thread 的会话历史。
-
-    未指定 agent_id 时使用默认 agent；路径形式为 `/{agent_id}/history`。
-    """
-    agent = _resolve_agent(agent_id)
-    config = RunnableConfig(configurable={"thread_id": input.thread_id})
-    try:
-        checkpointer = getattr(agent, "checkpointer", None)
-        tup = await checkpointer.aget_tuple(config) if checkpointer else None
-        # thread_id 来自客户端，必须校验归属后才能返回内容
-        _check_thread_owner(
-            tup.metadata if tup else None,
-            str(current_user.id),
-            agent_id,
-            has_history=tup is not None,
-        )
-
-        messages: list[BaseMessage] = []
-        if tup is not None and "__previous__" in (tup.checkpoint.get("channel_values") or {}):
-            messages = messages_from_checkpoint(tup.checkpoint)
-        if not messages:
-            state_snapshot = await agent.aget_state(config=config)
-            messages = state_snapshot.values["messages"]
-        # 工作记忆卡（SystemMessage）是内部上下文，且 langchain_to_chat_message 不支持它
-        return ChatHistory(
-            messages=[
-                langchain_to_chat_message(m) for m in messages if not isinstance(m, SystemMessage)
-            ]
-        )
-    except HTTPException:
-        raise  # 归属校验的 404 不能被下面的兜底 except 吞成 500
-    except Exception as e:
-        logger.error("History failed: %s", e)
-        raise internal_error("Unexpected error") from e
-
-
-@router.get("/{agent_id}/threads", operation_id="threads_with_agent_id")
-@router.get("/threads")
-async def threads(
-    input: UserThreadsInput = Depends(),
-    current_user: User = Depends(get_current_user),
-    agent_id: str = DEFAULT_AGENT,
-) -> UserThreads:
-    """列出当前用户的会话线程。
-
-    未指定 agent_id 时使用默认 agent；路径形式为 `/{agent_id}/threads`。
-    """
-    agent = _resolve_agent(agent_id)
-    checkpointer = getattr(agent, "checkpointer", None)
-    if not checkpointer:
-        return UserThreads(threads=[])
-    try:
-        summaries = await list_user_threads(
-            checkpointer, str(current_user.id), agent_id, input.limit
-        )
-    except Exception as e:
-        logger.error("Threads failed: %s", e)
-        raise internal_error("Unexpected error") from e
-    return UserThreads(threads=summaries)
 
 
 @app.get("/health")

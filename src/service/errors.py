@@ -20,6 +20,7 @@ CODE_BAD_REQUEST = "bad_request"
 CODE_USERNAME_TAKEN = "username_taken"
 CODE_INTERNAL = "internal_error"
 CODE_AUTH_CONFIG = "auth_config_error"
+CODE_VALIDATION = "validation_error"
 
 
 def http_error(status_code: int, code: str, message: str) -> HTTPException:

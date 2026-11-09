@@ -9,7 +9,7 @@ from __future__ import annotations
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
-from service.service import _check_thread_owner
+from service.guard import _check_thread_owner
 from service.utils import (
     convert_message_content_to_string,
     ensure_model_available,
