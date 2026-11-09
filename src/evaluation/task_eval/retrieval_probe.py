@@ -7,7 +7,7 @@
 —— **不含 `kb_depth` / `doc_role` / `category`**（见 `schema/evidence.py`）。
 而 Phase 0 要判「真题有没有进包」（`exam_hit@5`）与「学科对不对」（`category_hit`），
 这两者恰恰依赖上述元数据。故这里直接调用检索链拿 `FusedEvidence`（元数据完整），
-并**镜像 `tools._retrieve_payload` 的策略与后处理顺序**，保证口径与产品一致：
+并**镜像 `tools.retrieve_payload` 的策略与后处理顺序**，保证口径与产品一致：
 
     resolve_task_policy → aretrieve_evidence_raw
         → finalize_with_layer_ranking → apply_evidence_policy
@@ -118,14 +118,14 @@ async def probe_retrieval(
     """
     from rag.retrieval import aretrieve_evidence_raw
     from rag.retrieval.evidence_policy import apply_evidence_policy, finalize_with_layer_ranking
+    from rag.retrieval.policy_filter import eligibility_where
     from rag.retrieval.task_policy import resolve_task_policy
-    from schema.task_policy import merge_where_filters
 
     started = time.perf_counter()
     try:
         policy = resolve_task_policy(query, task_mode=task_mode)  # type: ignore[arg-type]
-        recall_filter = merge_where_filters(None, policy.eligibility_where())
-        candidate_k = max(k * 3, 15)  # 与 tools._retrieve_payload 同口径
+        recall_filter = eligibility_where(policy)
+        candidate_k = max(k * 3, 15)  # 与 tools.retrieve_payload 同口径
         fused, _ver = await aretrieve_evidence_raw(
             query=query,
             k=candidate_k,

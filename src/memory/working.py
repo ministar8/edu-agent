@@ -12,13 +12,10 @@ from langgraph.store.base import BaseStore
 from core.settings import settings
 from memory.episodes import arecent_episodes
 from memory.profile import aget_profile
-from memory.schemas import excerpt
+from memory.schemas import clip_text
 from memory.topics import normalize_topic
 
 logger = logging.getLogger(__name__)
-
-_MAX_CARD_CHARS = 200
-_MAX_WEAK = 3
 
 
 def format_memory_card(
@@ -29,15 +26,16 @@ def format_memory_card(
     """拼装记忆卡；无内容时返回空串（调用方不得注入）。"""
     parts: list[str] = []
     if weak_lines:
-        shown = weak_lines[:_MAX_WEAK]
+        shown = weak_lines[: settings.MEMORY_CARD_MAX_WEAK]
         parts.append("薄弱：" + "；".join(shown))
     if preferred_style.strip():
         parts.append(f"风格：{preferred_style.strip()}")
     if not parts:
         return ""
     card = "【学生记忆】\n" + "\n".join(parts)
-    if len(card) > _MAX_CARD_CHARS:
-        card = card[: _MAX_CARD_CHARS - 1] + "…"
+    limit = settings.MEMORY_CARD_MAX_CHARS
+    if len(card) > limit:
+        card = card[: limit - 1] + "…"
     return card
 
 
@@ -53,14 +51,14 @@ def build_weak_lines_from_grades(
             continue
         last = eps[0]  # 调用方保证按时间新→旧
         score = int(last.score) if last.score is not None else "?"
-        anchor = excerpt(last.stem_excerpt or last.topic, 40)
+        anchor = clip_text(last.stem_excerpt or last.topic, 40)
         lines.append(f"{topic}（最近{score}分，「{anchor}」）")
     return lines
 
 
 async def abuild_memory_card(store: BaseStore | None, user_id: int | str) -> str:
     """读 profile + 最近 grade，生成记忆卡；任何失败返回空串。"""
-    if store is None or user_id is None or user_id == "":
+    if store is None or user_id == "":
         return ""
     try:
         profile = await aget_profile(store, user_id)

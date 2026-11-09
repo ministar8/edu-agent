@@ -44,12 +44,15 @@ def _build_hyde_text(normalized_query: str) -> str:
         query=normalized_query, max_chars=settings.HYDE_MAX_CHARS
     )
     # 失败降级为"不使用 HyDE"（空串），由调用方跳过 HyDE 分支
-    text = call_text_sync(
-        messages,
-        temperature=settings.TEMP_DEFAULT,
-        stage="hyde",
-        prompt_set_version=PROMPT_SET_VERSION,
-    ) or ""
+    text = (
+        call_text_sync(
+            messages,
+            temperature=settings.TEMP_DEFAULT,
+            stage="hyde",
+            prompt_set_version=PROMPT_SET_VERSION,
+        )
+        or ""
+    )
     if len(text) > settings.HYDE_MAX_CHARS:
         text = text[: settings.HYDE_MAX_CHARS]
     return text

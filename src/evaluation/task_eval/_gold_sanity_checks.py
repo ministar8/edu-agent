@@ -187,7 +187,7 @@ def _check_field_ownership(case: TaskCase, out: list[SanityIssue]) -> None:
 
 
 def _check_gold_source_ref(case: TaskCase, out: list[SanityIssue]) -> None:
-    """gold 里有值，就必须能指回外部出处（EVIDENCE_CHAIN.md §4.2 盲标规程第 2 条）。
+    """gold 里有值，就必须能指回外部出处（盲标规程第 2 条）。
 
     只检查**有值**的字段：无 gold 属 `missing_premise`，不是标注缺陷 ⇒ 不报 ERROR。
     """

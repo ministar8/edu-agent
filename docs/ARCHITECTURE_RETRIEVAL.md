@@ -29,7 +29,7 @@
  │
  ▼
 ┌──────────────────────── ① Task Policy（策略真源）─────────────────────────┐
-│ rag/task_policy.resolve_task_policy(query)                                │
+│ rag/retrieval/task_policy.resolve_task_policy(query)                      │
 │   → schema/task_policy.TaskPolicy                                         │
 │   task_mode · preferred_layers · excluded_layers · legacy_policy          │
 │   exam_resources(资格) · answer_policy(披露) · layer_policy_id             │
@@ -41,22 +41,22 @@
  │
  ▼
 ┌──────────────────────── ② Retrieval Plan（计算预算）──────────────────────┐
-│ rag/retrieval_plan.resolve_retrieval_plan(cat, depth)                     │
+│ rag/retrieval/retrieval_plan.resolve_retrieval_plan(cat, depth)           │
 │   → RetrievalStrategy{ layer, route_type, depth }                         │
 │   depth 决定 skip_decompose / skip_rerank / k 等**计算**参数（非安全）    │
 └───────────────────────────────────────────────────────────────────────────┘
  │
  ▼
 ┌──────────────────────── ③ Pipeline（9 阶段编排）──────────────────────────┐
-│ rag/pipeline.aretrieve_evidence()                                         │
-│  classify → plan → decompose → 多路召回 → 去重/阈值 → rerank → HyDE        │
-│           → window 展开 → finalize                                         │
+│ rag/retrieval/pipeline/_orchestrator.aretrieve_documents()                │
+│  classify → plan → decompose → recall → dedup → rerank → hyde → expand    │
+│           → finalize (no SSE event)                                       │
 │  多路召回 = 4 基础路由 + N 元数据路由（见 §3），RRF 加权融合                │
 └───────────────────────────────────────────────────────────────────────────┘
  │
  ▼
 ┌──────────────────────── ④ Evidence Policy（release 唯一出口）─────────────┐
-│ rag/evidence_policy                                                       │
+│ rag/retrieval/evidence_policy                                             │
 │  finalize_with_layer_ranking : legacy 池策略 + preferred 排序 + 截断        │
 │                               + **sufficiency 兜底**                       │
 │  apply_evidence_policy       : 按资格/披露裁剪（答案、题号、解析）           │
@@ -154,23 +154,25 @@ Agent（supervisor → 专家 agent）→ 回答 / 出题 / 批改
 
 | 概念 | 代码文件 | 行数 | 关联文档 |
 |---|---|---|---|
-| 检索门面（对外入口） | `rag/retrieval/retriever.py` | 465 | 本文 §3 |
-| 阶段编排 | `rag/retrieval/pipeline/` | 1479 | 本文 §1 |
-| 多路召回 / 单路由 | `rag/retrieval/routes.py` | 393 | §3 |
-| 路由构建 / 权重 / 学科推断 | `rag/retrieval/recall.py` | 654 | §3 |
-| 融合（RRF）/ 去重 / 窗口 | `rag/retrieval/postprocess/` | 782 | §4 |
-| 重排 | `rag/retrieval/reranker.py` | 271 | 设计文档已归档 |
-| 查询分类 / depth | `rag/retrieval/query_classifier.py` | 457 | 设计文档已归档 |
-| 查询分解 | `rag/retrieval/query_decomposer.py` | 195 | §4（零增益） |
-| HyDE 兜底 | `rag/retrieval/hyde.py` | 58 | §4（零增益） |
-| 层 top-up | `rag/retrieval/layer_recall.py` | 130 | §4 |
-| 策略真源 | `schema/task_policy.py` | 255 | 设计文档已归档 |
-| 策略解析 / 分类 | `rag/retrieval/task_policy.py` | 221 | 设计文档已归档 |
-| 检索计划 | `rag/retrieval/retrieval_plan.py` | 59 | 本文 §1 |
-| 证据契约 | `rag/retrieval/evidence.py` | 100 | 本文 §4 |
-| release 出口 | `rag/retrieval/evidence_policy.py` | 330 | 设计文档已归档 |
-| 同义词 / 领域词 | `rag/common/synonyms.py` · `rag/common/rag_utils.py` | 493 · 269 | 设计文档已归档 |
+| 检索门面（对外入口） | `rag/retrieval/retriever.py` | 344 | 本文 §3 |
+| 阶段编排 | `rag/retrieval/pipeline/` | 1537 | 本文 §1 |
+| 多路召回 / 单路由 | `rag/retrieval/routes.py` | 483 | §3 |
+| 路由构建 / 权重 / 学科推断 | `rag/retrieval/recall.py` | 412 | §3 |
+| 融合（RRF）/ 去重 / 窗口 | `rag/retrieval/postprocess/` | 773 | §4 |
+| 重排 | `rag/retrieval/reranker.py` | 319 | 设计文档已归档 |
+| 查询分类 / depth | `rag/retrieval/query_classifier.py` | 458 | 设计文档已归档 |
+| 查询分解 | `rag/retrieval/query_decomposer.py` | 194 | §4（零增益） |
+| HyDE 兜底 | `rag/retrieval/hyde.py` | 63 | §4（零增益） |
+| 层 top-up | `rag/retrieval/layer_recall.py` | 160 | §4 |
+| 策略真源 | `schema/task_policy.py` | 242 | 设计文档已归档 |
+| 策略解析 / 分类 | `rag/retrieval/task_policy.py` | 233 | 设计文档已归档 |
+| 检索计划 | `rag/retrieval/retrieval_plan.py` | 66 | 本文 §1 |
+| 证据契约 | `rag/retrieval/evidence.py` | 142 | 本文 §4 |
+| release 出口 | `rag/retrieval/evidence_policy.py` | 391 | 设计文档已归档 |
+| 同义词 / 领域词 | `rag/common/synonyms.py` · `rag/common/rag_utils.py` | 496 · 264 | 设计文档已归档 |
 | 入库链 | `rag/ingest.py` · `loader` · `cleaner` · `splitter` · `enhancer` · `knowledge_tagger` | — | `KB_MASTER_DESIGN.md` |
+
+> 行数为 **2026-11-09** 物理行快照（含空行与注释，等价 `wc -l`）。
 
 ---
 

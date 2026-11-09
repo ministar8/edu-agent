@@ -1,7 +1,7 @@
-"""情节记忆保留策略：TTL + 每用户条数上限。
+"""数据保留策略：episodes（TTL + 条数上限）与会话 checkpoint（TTL）。
 
-启动时全量扫一遍学生 episodes 命名空间并删除超限/过期项；
-失败由调用方 safe_remember 吞掉，不影响服务启动。
+启动时全量扫一遍并删除超限/过期项；失败由调用方 safe_remember 吞掉，
+不影响服务启动。两类清理都只删「冷数据」，不碰热路径。
 """
 
 from __future__ import annotations
@@ -9,7 +9,9 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
+from langchain_core.runnables import RunnableConfig
 from langgraph.store.base import BaseStore
 
 from core.settings import settings
@@ -22,6 +24,8 @@ logger = logging.getLogger(__name__)
 
 @dataclass
 class CleanupStats:
+    """episode 清理的统计结果。"""
+
     users: int = 0
     scanned: int = 0
     deleted_expired: int = 0
@@ -127,3 +131,109 @@ async def acleanup_all_student_episodes(
             total.deleted_over_cap,
         )
     return total
+
+
+@dataclass
+class CheckpointCleanupStats:
+    """会话 checkpoint 清理的统计结果。"""
+
+    scanned: int = 0
+    deleted: int = 0
+    failed: int = 0
+
+
+async def _collect_thread_last_seen(
+    checkpointer: Any, max_threads: int, page_size: int = 500
+) -> dict[str, datetime | None]:
+    """每个 thread 的最后活动时间。
+
+    三条实测约束决定了这个写法：
+
+    ① ``metadata`` 里**没有** ts，且 ``checkpoint`` 列是二进制序列化结果，
+       用不了 ``json_extract`` —— 时间只能从官方 API 反序列化后的 dict 里取。
+    ② ``filter={"step": -1}`` 不等于「每线程一条」：同一 thread 每轮 run 都会
+       写一条输入快照（实测 234 个 thread 对应 1192 条），必须按 thread 去重。
+    ③ ``alist`` 按 checkpoint_id 倒序，所以**每个 thread 第一次出现就是最新**，
+       不需要再逐 thread 调 ``aget_tuple``。
+
+    分页是因为倒序下最旧的排在最后，只取一页会恰好漏掉最该清理的那批。
+    """
+    latest: dict[str, datetime | None] = {}
+    before: Any = None
+    scanned = 0
+    max_scan = max_threads * 8  # 每线程平均多条 step=-1，留余量
+
+    while scanned < max_scan and len(latest) < max_threads:
+        page: list[Any] = []
+        async for item in checkpointer.alist(
+            None, filter={"step": -1}, before=before, limit=page_size
+        ):
+            page.append(item)
+        if not page:
+            break
+
+        for item in page:
+            thread_id = item.config["configurable"]["thread_id"]
+            if thread_id in latest:
+                continue
+            raw_ts = item.checkpoint.get("ts")
+            latest[thread_id] = parse_iso(raw_ts) if isinstance(raw_ts, str) else None
+
+        scanned += len(page)
+        if len(page) < page_size:
+            break
+        before = RunnableConfig(
+            configurable={"checkpoint_id": page[-1].config["configurable"]["checkpoint_id"]}
+        )
+    return latest
+
+
+async def acleanup_stale_threads(
+    checkpointer: Any,
+    *,
+    ttl_days: int | None = None,
+    now: datetime | None = None,
+    max_threads: int = 1000,
+) -> CheckpointCleanupStats:
+    """删除超过 TTL 未更新的会话线程（整 thread 删除）。
+
+    为什么整 thread 删而不是删单个 checkpoint：checkpoint 之间靠
+    ``parent_checkpoint_id`` 串成链，删中间节点会让后续恢复读到断链状态；
+    ``adelete_thread`` 是官方原子操作，连同待写队列一起清。
+
+    ``ttl_days <= 0`` 表示禁用清理。``max_threads`` 限制单次处理的线程数，
+    按最后活动时间从旧到新取，超期的最先被处理，剩余留给下次启动。
+    """
+    ttl_days = settings.MEMORY_CHECKPOINT_TTL_DAYS if ttl_days is None else ttl_days
+    stats = CheckpointCleanupStats()
+    if ttl_days <= 0:
+        return stats
+
+    cutoff = (now or datetime.now(UTC)) - timedelta(days=ttl_days)
+    latest = await _collect_thread_last_seen(checkpointer, max_threads)
+    stats.scanned = len(latest)
+
+    # 旧线程优先；时间不可解析的排最后，且下面会保守跳过
+    epoch = datetime(1970, 1, 1, tzinfo=UTC)
+    ordered = sorted(latest.items(), key=lambda kv: (kv[1] is None, kv[1] or epoch))
+
+    for thread_id, last_seen in ordered:
+        # 时间不可解析时保守保留：宁可留脏数据，也不要误删用户会话
+        if last_seen is None or last_seen >= cutoff:
+            continue
+        try:
+            await checkpointer.adelete_thread(thread_id)
+            stats.deleted += 1
+        except Exception:
+            stats.failed += 1
+            logger.warning("清理 thread=%s 失败", thread_id, exc_info=True)
+
+    if stats.deleted or stats.failed:
+        logger.info(
+            "checkpoint 清理完成 scanned=%s deleted=%s failed=%s ttl=%sd",
+            stats.scanned,
+            stats.deleted,
+            stats.failed,
+            ttl_days,
+        )
+    return stats

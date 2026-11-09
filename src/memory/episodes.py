@@ -15,6 +15,7 @@ logger = logging.getLogger(__name__)
 
 
 def coerce_episode(raw: object) -> Episode | None:
+    """把 Store 里读到的任意文档收成 ``Episode``；无法解析时记日志并返回 None。"""
     if isinstance(raw, Episode):
         return raw
     try:

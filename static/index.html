@@ -3,54 +3,163 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>408 智能辅导</title>
+  <meta name="description" content="408 考研智能教学辅导：知识点讲解、智能出题与答案批改，回答均标注教材出处。">
+  <title>智能教育辅助平台</title>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/style.css">
-  <!-- 必须在 head 里同步加载：主题要在首次绘制前生效，否则会闪一下浅色 -->
+  <!-- 主题需在首次绘制前落到 <html>，否则会闪一下浅色 -->
   <script src="/theme.js"></script>
 </head>
 <body>
-  <div class="app">
-    <aside class="sidebar">
-      <div class="logo">EduAgent</div>
+  <div class="shell">
+    <!-- 移动端抽屉遮罩 -->
+    <div class="scrim" id="scrim" aria-hidden="true"></div>
 
-      <button class="new-thread" id="new-thread"><span class="plus">＋</span>新建会话</button>
-      <div class="thread-list" id="thread-list"></div>
+    <!-- 侧栏：品牌 / 新建对话 / 历史会话 / 用户区 -->
+    <aside class="sidebar" id="sidebar" aria-label="会话与导航">
+      <a class="brand" href="/" aria-label="智能教育辅助平台首页">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+            <path d="M8 8L16 8M8 8L12 16M16 8L12 16"></path>
+            <circle cx="8" cy="8" r="1.8" fill="currentColor" stroke="none"></circle>
+            <circle cx="16" cy="8" r="1.8" fill="currentColor" stroke="none"></circle>
+            <circle cx="12" cy="16" r="1.8" fill="currentColor" stroke="none"></circle>
+          </svg>
+        </span>
+        <span class="brand-name">智能教育辅助平台</span>
+      </a>
 
-      <nav class="nav-group">
-        <button class="nav-item active" data-view="chat">智能问答</button>
+      <button class="new-thread" id="new-thread" type="button">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+          <path d="M12 5v14M5 12h14"></path>
+        </svg>
+        新建对话
+      </button>
+
+      <!-- 会话列表由 app.js 渲染 -->
+      <nav class="thread-section" aria-label="历史会话">
+        <ul class="thread-list" id="thread-list"></ul>
       </nav>
 
-      <div class="user-card">
-        <div class="user-avatar" id="user-avatar">·</div>
-        <div class="user-meta">
-          <div class="name" id="user-name"></div>
-          <div class="role" id="user-role"></div>
+      <div class="sidebar-foot">
+        <div class="user-row">
+          <div class="user-avatar" id="user-avatar" aria-hidden="true">·</div>
+          <div class="user-name" id="user-name">访客</div>
+          <button class="theme-toggle" id="theme-toggle" type="button">深色</button>
         </div>
-      </div>
-      <div class="side-actions">
-        <button class="logout" id="logout">退出登录</button>
-        <button class="theme-toggle" id="theme-toggle">深色</button>
+        <div class="foot-actions">
+          <button class="logout" id="logout" type="button">退出登录</button>
+        </div>
       </div>
     </aside>
-    <main class="main">
-      <div class="main-header" id="view-title">智能问答</div>
 
-      <section class="view active" id="view-chat">
-        <div class="messages" id="messages">
-          <div class="empty-hint">
-            <h2>408 考研智能辅导</h2>
-            <p>提问知识点、让我出题、或提交答案批改</p>
-            <div class="cta"><button class="btn-primary" id="start-btn">开始提问</button></div>
+    <!-- 主区：头部 / 消息列 / 输入栏 -->
+    <main class="content">
+      <header class="content-head">
+        <button
+          class="icon-btn menu-btn"
+          id="menu-btn"
+          type="button"
+          aria-label="打开会话列表"
+          aria-controls="sidebar"
+          aria-expanded="false"
+        >
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <path d="M4 7h16M4 12h16M4 17h16"></path>
+          </svg>
+        </button>
+
+        <div class="content-head__main">
+          <h1 class="thread-title" id="thread-title">新对话</h1>
+          <p class="thread-sub">408 考研 · 讲解 / 出题 / 批改</p>
+        </div>
+
+        <!-- 模型两级选择与后端状态，均由 app.js 填充 -->
+        <div class="content-head__meta">
+          <select class="model-select model-select--gateway" id="gateway-select" aria-label="选择厂商">
+            <option value="">厂商</option>
+          </select>
+          <select class="model-select" id="model-select" aria-label="选择模型">
+            <option value="">模型</option>
+          </select>
+          <span class="health-dot" id="health-dot" role="status" data-state="checking">
+            <span class="health-dot__dot" aria-hidden="true"></span>
+            <span class="health-dot__text" id="health-text">检测中</span>
+          </span>
+        </div>
+      </header>
+
+      <!-- 消息流：role=log 会在追加内容时向读屏播报 -->
+      <div class="messages" id="messages" role="log" aria-label="对话消息">
+        <div class="empty-hint">
+          <h2>你好，欢迎使用智能教育辅助平台</h2>
+          <p>408 考研知识点讲解、练习与批改，回答都会标注教材出处。</p>
+
+          <div class="starter-grid">
+            <button class="starter" type="button" data-action="ask">
+              <span class="starter-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M4 19.5V5a2 2 0 0 1 2-2h11a1 1 0 0 1 1 1v14"></path>
+                  <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H18"></path>
+                  <path d="M8 7h6"></path>
+                </svg>
+              </span>
+              <span class="starter-title">讲解知识点</span>
+              <span class="starter-desc">进程与线程的区别</span>
+            </button>
+
+            <button class="starter" type="button" data-action="quiz">
+              <span class="starter-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M9 6h11M9 12h11M9 18h11"></path>
+                  <path d="M4 6h.01M4 12h.01M4 18h.01"></path>
+                </svg>
+              </span>
+              <span class="starter-title">出一套练习</span>
+              <span class="starter-desc">计算机组成原理选择题</span>
+            </button>
+
+            <button class="starter" type="button" data-action="grade">
+              <span class="starter-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M20 6 9 17l-5-5"></path>
+                </svg>
+              </span>
+              <span class="starter-title">批改答案</span>
+              <span class="starter-desc">粘贴题目与作答，分析错因</span>
+            </button>
           </div>
         </div>
-        <form class="input-bar" id="chat-form">
-          <input id="chat-input" placeholder="输入你的问题…" autocomplete="off">
-          <button type="submit" class="send-btn" id="send-btn">发送</button>
-        </form>
-      </section>
+      </div>
+
+      <!-- 输入栏：Enter 发送、Shift + Enter 换行，逻辑在 app.js -->
+      <form class="composer" id="chat-form">
+        <div class="composer-box">
+          <textarea
+            id="chat-input"
+            rows="1"
+            placeholder="输入问题，Enter 发送，Shift + Enter 换行"
+            aria-label="输入问题"
+            autocomplete="off"
+          ></textarea>
+          <button class="send-btn" id="send-btn" type="submit" aria-label="发送">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 19V5M5 12l7-7 7 7"></path>
+            </svg>
+          </button>
+          <button class="send-btn stop-btn" id="stop-btn" type="button" aria-label="停止生成" hidden>
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor">
+              <rect x="7" y="7" width="10" height="10" rx="2"></rect>
+            </svg>
+          </button>
+        </div>
+      </form>
     </main>
   </div>
-  <script src="/api.js"></script>
-  <script src="/app.js"></script>
+
+  <script type="module" src="/app.js"></script>
 </body>
 </html>

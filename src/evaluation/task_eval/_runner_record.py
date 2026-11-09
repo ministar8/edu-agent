@@ -123,7 +123,7 @@ class CaseRecord:
     #   **不参与** `report.py`/`metrics.py` 的任何计算路径（Task 8 修复轮 F2 已核查）。
     #   ★ 老归档**没有**这个键 ⇒ 读它时按「未消费过的旧口径」处理，不许回填。
     route_failure_notes: list[str] = field(default_factory=list)
-    # ★ 状态枚举取代自报布尔（EVIDENCE_CHAIN.md §5 B2/B4）。
+    # ★ 状态枚举取代自报布尔。
     #   空串 = 该归档跑在写这个字段之前的代码上 = **未知**，不得按 `off`/`not_attempted` 猜。
     rerank_status: str = ""
     memory_read_status: str = ""

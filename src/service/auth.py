@@ -186,7 +186,9 @@ def _user_response(user: User) -> UserResponse:
 
 
 @router.post("/register", response_model=TokenResponse)
-def register(req: RegisterRequest, response: Response, db: Session = Depends(get_db)) -> TokenResponse:
+def register(
+    req: RegisterRequest, response: Response, db: Session = Depends(get_db)
+) -> TokenResponse:
     """用户注册（同步 def，DB 调用走线程池）。"""
     existing = db.query(User).filter(User.username == req.username).first()
     if existing:

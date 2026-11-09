@@ -1,5 +1,13 @@
+"""SQLite 连接工厂：checkpointer（会话）与 store（长期记忆）。
+
+两个连接都显式设 ``temp_store = MEMORY``：排序、GROUP BY、大结果集会用到
+SQLite 临时文件，而容器与本机的 ``TEMP`` 未必可写（本机已知不可写），
+届时会以 ``unable to open database file`` 报错——看起来像库打不开，
+实际是临时目录不可用。内存临时表对小库无副作用。
+"""
+
 from collections.abc import AsyncIterator
-from contextlib import AbstractAsyncContextManager, asynccontextmanager
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
@@ -16,9 +24,14 @@ def _ensure_parent_dir(db_path: str) -> str:
     return db_path
 
 
-def get_sqlite_saver() -> AbstractAsyncContextManager[AsyncSqliteSaver]:
+@asynccontextmanager
+async def get_sqlite_saver() -> AsyncIterator[AsyncSqliteSaver]:
     """初始化并返回 SQLite checkpointer。"""
-    return AsyncSqliteSaver.from_conn_string(_ensure_parent_dir(settings.SQLITE_DB_PATH))
+    async with AsyncSqliteSaver.from_conn_string(
+        _ensure_parent_dir(settings.SQLITE_DB_PATH)
+    ) as saver:
+        await saver.conn.execute("PRAGMA temp_store = MEMORY")
+        yield saver
 
 
 def _store_index_config() -> Any | None:
@@ -45,5 +58,6 @@ async def get_sqlite_store() -> AsyncIterator[AsyncSqliteStore]:
     async with AsyncSqliteStore.from_conn_string(
         _ensure_parent_dir(settings.SQLITE_STORE_PATH), index=index
     ) as store:
+        await store.conn.execute("PRAGMA temp_store = MEMORY")
         await store.setup()
         yield store

@@ -25,6 +25,7 @@ AgentPath = Literal[
 
 
 def utc_now_iso() -> str:
+    """当前 UTC 时间的 ISO 字符串（记忆层所有时间戳的统一格式）。"""
     return datetime.now(UTC).isoformat()
 
 
@@ -41,7 +42,13 @@ def parse_iso(value: str) -> datetime | None:
     return dt
 
 
-def excerpt(text: str, limit: int = 120) -> str:
+def clip_text(text: str, limit: int = 120) -> str:
+    """截断记忆文本：先 strip 再截，超长补省略号。
+
+    与 ``schema.evidence.excerpt`` **不是同一个函数**：那个保留原始空白
+    （证据正文可能依赖缩进），这个去首尾空白（题干/主题不需要）。
+    同名会诱导误用，故用不同名字区分。
+    """
     text = (text or "").strip()
     if len(text) <= limit:
         return text
@@ -59,6 +66,7 @@ class StudentProfile(BaseModel):
     notes: str = Field(default="", description="自由备注，勿塞敏感凭证")
 
     def with_updates(self, **fields: Any) -> StudentProfile:
+        """返回替换了指定字段的新画像，并刷新 ``updated_at`` 与版本号。"""
         data = self.model_dump()
         data.update(fields)
         data["schema_version"] = SCHEMA_VERSION

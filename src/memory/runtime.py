@@ -11,9 +11,11 @@ _store: Any | None = None
 
 
 def set_store(store: Any | None) -> None:
+    """由 lifespan 在启动时注入，退出时传 None 清空。"""
     global _store
     _store = store
 
 
 def get_store() -> Any | None:
+    """取当前 Store；未初始化（或已清理）时返回 None，调用方据此跳过记忆。"""
     return _store

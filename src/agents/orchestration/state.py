@@ -101,6 +101,8 @@ _SUPERVISOR_NAME = "supervisor"
 
 
 class ExecutionInference(TypedDict):
+    """一次运行结束后推断出的执行者与业务类型（两者独立赋值，不互相推导）。"""
+
     active_agent: str | None
     task_mode: TaskKind
 

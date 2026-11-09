@@ -20,6 +20,9 @@ jieba.cache
 
 # pytest 相关缓存与覆盖率
 pytest-of-*/
+# 本机 %TEMP% 不可写时，pytest 的 tmp_path 与临时探针目录会落到项目根
+pytest-tmp/
+tmpio_*/
 .pre-commit-cache/
 .coverage
 /_cov*

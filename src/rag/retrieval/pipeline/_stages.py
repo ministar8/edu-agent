@@ -148,7 +148,7 @@ async def _stage_dedup_and_threshold(
     cat: QueryCategory,
     effective_threshold: float,
 ) -> tuple[list[Document], int, int]:
-    """阶段 5+6：同章节去重 → 分数阈值过滤。
+    """阶段 5：同章节去重 → 分数阈值过滤（两个子步骤，不单独上报 SSE）。
 
     去重的每章节保留数按查询类别浮动：练习/答案类放宽到 4（同一节里常有多道题），
     对比/长查询 3，其余 2。
@@ -306,7 +306,7 @@ async def _stage_rerank(
     use_rerank: bool,
     decomposed: bool,
 ) -> tuple[list[Document], str, float]:
-    """阶段 7：重排（可选）+ 重排后的双重阈值过滤。
+    """阶段 6：重排（可选）+ 重排后的双重阈值过滤。
 
     分解路径的候选池是单路的两倍（``top_k=k*2``）：子查询合并后候选更多，
     仍按 k 截断会把原查询的证据挤掉。未启用重排时同样按这个倍数截断
@@ -441,7 +441,7 @@ async def _stage_hyde(
     effective_threshold: float,
     rerank_status: str,
 ) -> _HydeOutcome:
-    """阶段 8：HyDE 兜底召回。
+    """阶段 7：HyDE 兜底召回。
 
     只在"结果偏少或最高重排分偏低"时触发（`should_trigger_hyde`）；触发后用 LLM 生成
     假设性答案再召回一次，把**新**文档追加到现有结果之后。兜底失败不影响已拿到的结果
@@ -495,7 +495,7 @@ async def _stage_expand_windows(
     cat: QueryCategory,
     depth: RetrievalDepth,
 ) -> _WindowOutcome:
-    """阶段 9：句子窗口展开 + 噪声软降级。
+    """阶段 8：句子窗口展开 + 噪声软降级。
 
     窗口大小按检索深度自适应：shallow=0（不展开）、standard=1、deep=2。
     展开后再做一次负采样软降级（`downgrade_window_noise`）：被窗口带进来的

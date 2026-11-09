@@ -22,7 +22,9 @@ def test_ensure_parent_dir_creates_missing_directory(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
-async def test_get_sqlite_saver_uses_tmp_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_get_sqlite_saver_uses_tmp_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     db_path = tmp_path / "checkpoints.db"
     monkeypatch.setattr(settings, "SQLITE_DB_PATH", str(db_path))
 
@@ -32,7 +34,9 @@ async def test_get_sqlite_saver_uses_tmp_path(tmp_path: Path, monkeypatch: pytes
 
 
 @pytest.mark.asyncio
-async def test_get_sqlite_store_uses_tmp_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_get_sqlite_store_uses_tmp_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     store_path = tmp_path / "store.db"
     monkeypatch.setattr(settings, "SQLITE_STORE_PATH", str(store_path))
 

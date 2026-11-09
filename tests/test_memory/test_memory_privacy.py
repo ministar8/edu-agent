@@ -36,6 +36,7 @@ def test_phone_inside_longer_digit_run_not_matched() -> None:
     out, hits = redact_pii(f"编号{long_run}结尾")
     assert hits == 0, f"误命中：{out}"
 
+
 def test_redacts_id_card_with_x_suffix() -> None:
     for id_card in ("11010119900307457X", "11010119900307457x", "110101199003074577"):
         out, hits = redact_pii(f"身份证号{id_card}已登记")

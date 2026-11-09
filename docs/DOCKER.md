@@ -94,8 +94,10 @@ healthcheck:
 
 用 `docker compose ps` 查看健康状态。
 
-> 注意：`/health` 会检查外部依赖（TEI / LLM）。**依赖未就绪时健康检查会持续失败**，
-> 但服务本身可能已能响应请求。排查时不要只看健康状态。
+> 注意：`/health` **永远返回 200**（该端点同时供 Docker healthcheck 使用），
+> 依赖状态放在响应体的 `status` 字段里。所以 `docker compose ps` 显示 healthy
+> **只代表服务进程活着**，不代表 TEI / ChromaDB / SQLite 可用 —— 排查时看 body 的
+> `dependencies`，其中 `sqlite` 一项会分别报告账号 / 会话 / 记忆三个库。
 
 ## TEI（Embedding + Reranker）
 

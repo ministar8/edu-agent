@@ -1,7 +1,8 @@
 """检索流水线编排（主路径 ①–④ 的阶段执行；论文「Plan → Execute」中的 Execute）。
 
-阶段顺序（与主路径一致，见 `src/rag/README.md`）：
-  classify → plan → decompose → 多路召回 → 去重/阈值 → rerank → HyDE → window → finalize
+阶段顺序（9 个编排阶段，对应主路径 6 步；见 `src/rag/README.md`）：
+  classify → plan → decompose → recall → dedup → rerank → hyde → expand → finalize
+其中前 8 个由 `_emit_stage` 上报 SSE；`finalize` 是收尾阶段，不单独发事件。
 
 只做编排与阶段函数：
 - 路由**拼装** → `recall.py`；路由**执行** → `routes.py`

@@ -49,7 +49,9 @@ ANALYSIS_STEM = "题干锚点" * 10  # 恰 40 字符：走 excerpt 的"不截断
 
 
 def grade_ep(score: float | None, topic: str = "图", stem: str = ANALYSIS_STEM) -> Episode:
-    return Episode(type="grade", topic=topic, score=score, stem_excerpt=stem, at="2026-01-01T00:00:00+00:00")
+    return Episode(
+        type="grade", topic=topic, score=score, stem_excerpt=stem, at="2026-01-01T00:00:00+00:00"
+    )
 
 
 def test_weak_lines_embed_score_and_anchor() -> None:

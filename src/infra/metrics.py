@@ -1,3 +1,15 @@
+"""运行时指标落盘（JSONL）：检索 / 入库 / 证据的耗时与计数。
+
+每条指标一行 JSON，写到 ``data/metrics/``（``DEFAULT_METRICS_PATH``）；采样倍率由
+``METRICS_SAMPLE_EVERY`` 控制，同名环境变量可在运行时覆盖。
+
+**刻意不 import ``core.settings``**：埋点模块不该把配置层的导入期校验拖进主链路，
+所以采样率只读进程环境变量（由 ``Settings`` 一侧写入 ``os.environ``）。
+
+与 ``/api/metrics`` 的分工：那个端点返回**进程内缓存统计**（当前状态），
+本模块落盘的是**逐次请求的事件流水**（离线聚合）。
+"""
+
 from __future__ import annotations
 
 import json
@@ -21,6 +33,8 @@ __all__ = [
 
 
 class MetricsTimer(AbstractContextManager):
+    """计时上下文：退出时按耗时写一条指标；异常路径同样写，并标 ``fail``。"""
+
     def __init__(
         self, writer: MetricsWriter, event: str, stage: str, tags: dict[str, Any] | None = None
     ):
@@ -115,6 +129,8 @@ def _read_rate_override() -> int | None:
 
 
 class MetricsWriter:
+    """JSONL 指标写入器：按事件名落盘、线程安全、采样率可覆盖。"""
+
     def __init__(self, output_path: Path | None = None) -> None:
         self._output_path = output_path or DEFAULT_METRICS_PATH
         self._lock = threading.Lock()

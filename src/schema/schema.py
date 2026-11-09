@@ -53,6 +53,8 @@ class StreamInput(UserInput):
 
 
 class ToolCall(TypedDict):
+    """LLM 发起的一次工具调用（透传给前端展示，不参与业务判断）。"""
+
     name: str
     args: dict[str, Any]
     id: str | None
@@ -87,6 +89,8 @@ class ChatHistoryInput(BaseModel):
 
 
 class ChatHistory(BaseModel):
+    """某 thread 的完整对话历史（已滤掉内部 SystemMessage）。"""
+
     messages: list[ChatMessage]
 
 
@@ -110,4 +114,6 @@ class ThreadSummary(BaseModel):
 
 
 class UserThreads(BaseModel):
+    """当前用户的会话线程列表。"""
+
     threads: list[ThreadSummary]

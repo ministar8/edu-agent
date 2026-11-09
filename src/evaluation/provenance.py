@@ -102,7 +102,7 @@ CONFIG_KEYS: tuple[str, ...] = (
 
 
 def _config_evidence() -> dict:
-    """结果 ↔ 配置的那一跳（EVIDENCE_CHAIN.md §3）。
+    """结果 ↔ 配置的那一跳。
 
     ★ 只导出白名单里的**行为开关**，其余压成 hash —— 直接落 `settings` 会把密钥带进归档
       （#29 修过的同一类泄漏，这次由结构挡住而不是靠自觉）。

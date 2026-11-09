@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex">
+  <title>前端安全边界面自测</title>
+  <style>
+    :root { color-scheme: light dark; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 40px 20px;
+      font: 14px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+      background: #f7f8fa;
+      color: #111827;
+    }
+    main { max-width: 760px; margin: 0 auto; }
+    h1 { margin: 0 0 8px; font-size: 24px; }
+    .hint { margin: 0 0 24px; color: #6b7280; }
+    #summary {
+      margin-bottom: 18px;
+      padding: 12px 16px;
+      border-radius: 10px;
+      background: #eef2ff;
+      color: #3730a3;
+      font-weight: 600;
+    }
+    #summary.fail { background: #fef2f2; color: #991b1b; }
+    ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+    li {
+      display: flex;
+      gap: 10px;
+      align-items: flex-start;
+      padding: 10px 14px;
+      border: 1px solid #e5e8ee;
+      border-radius: 10px;
+      background: #fff;
+    }
+    .badge { flex-shrink: 0; font-weight: 700; }
+    .pass .badge { color: #15803d; }
+    .fail .badge { color: #991b1b; }
+    .detail { margin-top: 4px; color: #991b1b; font-family: Consolas, monospace; font-size: 12px; white-space: pre-wrap; }
+    @media (prefers-color-scheme: dark) {
+      body { background: #0f1115; color: #f3f4f6; }
+      .hint { color: #9aa3b2; }
+      #summary { background: #1e1b4b; color: #a5b4fc; }
+      #summary.fail { background: #450a0a; color: #fca5a5; }
+      li { background: #161922; border-color: #2a303c; }
+      .pass .badge { color: #86efac; }
+      .fail .badge { color: #fca5a5; }
+      .detail { color: #fca5a5; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>前端安全边界面自测</h1>
+    <p class="hint">覆盖 markdown.js 的 XSS / URL 白名单，以及 stream.js 的 SSE 边界。全部 PASS 即通过。</p>
+    <div id="summary">运行中…</div>
+    <ul id="results"></ul>
+  </main>
+
+  <script src="../../static/markdown.js"></script>
+  <script src="../../static/stream.js"></script>
+  <script>
+    const results = [];
+
+    function assert(cond, message) {
+      if (!cond) throw new Error(message || "assertion failed");
+    }
+
+    function assertEqual(actual, expected, label) {
+      if (actual !== expected) {
+        throw new Error(`${label || "value"}: expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`);
+      }
+    }
+
+    function check(name, fn) {
+      try {
+        fn();
+        results.push({ name, ok: true });
+      } catch (err) {
+        results.push({ name, ok: false, detail: String(err && err.message ? err.message : err) });
+      }
+    }
+
+    async function checkAsync(name, fn) {
+      try {
+        await fn();
+        results.push({ name, ok: true });
+      } catch (err) {
+        results.push({ name, ok: false, detail: String(err && err.message ? err.message : err) });
+      }
+    }
+
+    function sseResponse(chunks) {
+      const encoder = new TextEncoder();
+      const stream = new ReadableStream({
+        start(controller) {
+          for (const chunk of chunks) controller.enqueue(encoder.encode(chunk));
+          controller.close();
+        },
+      });
+      return new Response(stream, { headers: { "Content-Type": "text/event-stream" } });
+    }
+
+    async function run() {
+      // ── Markdown：XSS 与 URL 白名单 ─────────────────────────────
+      check("HTML 标签被转义", () => {
+        const html = Markdown.render('<img src=x onerror=alert(1)>');
+        assert(!html.includes("<img"), html);
+        assert(html.includes("&lt;img"), html);
+      });
+
+      check("javascript: 链接被拒绝", () => {
+        const html = Markdown.render("[点我](javascript:alert(1))");
+        assert(!/href="javascript:/i.test(html), html);
+      });
+
+      check("data: 链接被拒绝", () => {
+        const html = Markdown.render("[点我](data:text/html,<script>alert(1)<\/script>)");
+        assert(!/href="data:/i.test(html), html);
+      });
+
+      check("控制字符协议绕过被拒绝", () => {
+        const html = Markdown.render("[点我](java\nscript:alert(1))");
+        assert(!/href="javascript:/i.test(html), html);
+      });
+
+      check("https 链接放行且带安全 rel", () => {
+        const html = Markdown.render("[安全](https://example.com/a?x=1&y=2)");
+        assert(html.includes('href="https://example.com/a?x=1&amp;y=2"'), html);
+        assert(html.includes('rel="noopener noreferrer"'), html);
+      });
+
+      check("mailto 放行", () => {
+        const html = Markdown.render("[邮件](mailto:a@example.com)");
+        assert(html.includes('href="mailto:a@example.com"'), html);
+      });
+
+      check("相对路径放行", () => {
+        const html = Markdown.render("[文档](/docs/guide)");
+        assert(html.includes('href="/docs/guide"'), html);
+      });
+
+      check("代码块内容被转义", () => {
+        const html = Markdown.render("```\n<script>alert(1)<\/script>\n```");
+        assert(html.includes("&lt;script&gt;"), html);
+        assert(!html.includes("<script>"), html);
+      });
+
+      check("粗体与行内代码正常渲染", () => {
+        const html = Markdown.render("**粗体** 和 `code`");
+        assert(html.includes("<strong>粗体</strong>"), html);
+        assert(html.includes("<code>code</code>"), html);
+      });
+
+      // ── SSE：parseEvent ────────────────────────────────────────
+      check("parseEvent 支持多行 data", () => {
+        const evt = Stream.parseEvent('event: message\ndata: {"type":"a",\ndata: "x":1}');
+        assertEqual(evt.event, "message", "event");
+        assertEqual(evt.data, '{"type":"a",\n"x":1}', "data");
+      });
+
+      check("parseEvent 忽略注释行", () => {
+        const evt = Stream.parseEvent(': keepalive\ndata: {"type":"token"}');
+        assertEqual(evt.data, '{"type":"token"}', "data");
+      });
+
+      // ── SSE：consume ───────────────────────────────────────────
+      await checkAsync("CRLF + 注释 + 多行 data + 末尾 flush", async () => {
+        const events = [];
+        const parseErrors = [];
+        await Stream.consume(
+          sseResponse([
+            'data: {"type":"token","content":"a"}\r\n\r\n',
+            ': keepalive\n\n',
+            'event: message\ndata: {"type":"message",\ndata: "content":{"type":"ai","content":"hi"}}\n\n',
+            'data: {"type":"token","content":"b"}',
+          ]),
+          { onEvent: (e) => events.push(e), onParseError: (e, raw) => parseErrors.push(raw) }
+        );
+        assertEqual(events.length, 3, "events.length");
+        assertEqual(events[0].content, "a", "first token");
+        assertEqual(events[1].content.content, "hi", "message content");
+        assertEqual(events[2].content, "b", "flushed token");
+        assertEqual(parseErrors.length, 0, "parseErrors");
+      });
+
+      await checkAsync("[DONE] 后不再处理事件", async () => {
+        const events = [];
+        await Stream.consume(
+          sseResponse([
+            'data: {"type":"token","content":"a"}\n\n',
+            "data: [DONE]\n\n",
+            'data: {"type":"token","content":"b"}\n\n',
+          ]),
+          { onEvent: (e) => events.push(e) }
+        );
+        assertEqual(events.length, 1, "events.length");
+        assertEqual(events[0].content, "a", "token");
+      });
+
+      await checkAsync("坏 JSON 走 onParseError 并继续", async () => {
+        const events = [];
+        const parseErrors = [];
+        await Stream.consume(
+          sseResponse([
+            "data: not-json\n\n",
+            'data: {"type":"token","content":"ok"}\n\n',
+          ]),
+          { onEvent: (e) => events.push(e), onParseError: (e, raw) => parseErrors.push(raw) }
+        );
+        assertEqual(parseErrors.length, 1, "parseErrors.length");
+        assertEqual(parseErrors[0], "not-json", "parseErrors[0]");
+        assertEqual(events.length, 1, "events.length");
+        assertEqual(events[0].content, "ok", "token");
+      });
+
+      await checkAsync("event: error 纯文本映射为错误事件", async () => {
+        const events = [];
+        await Stream.consume(
+          sseResponse(["event: error\ndata: boom\n\n"]),
+          { onEvent: (e) => events.push(e) }
+        );
+        assertEqual(events.length, 1, "events.length");
+        assertEqual(events[0].type, "error", "type");
+        assertEqual(events[0].content, "boom", "content");
+      });
+
+      await checkAsync("非 SSE Content-Type 被拒绝", async () => {
+        let rejected = false;
+        try {
+          await Stream.consume(new Response("{}", { headers: { "Content-Type": "application/json" } }));
+        } catch {
+          rejected = true;
+        }
+        assert(rejected, "expected consume() to reject");
+      });
+
+      render();
+    }
+
+    function render() {
+      const passed = results.filter((r) => r.ok).length;
+      const failed = results.length - passed;
+      const summary = document.getElementById("summary");
+      summary.textContent = failed === 0
+        ? `PASS：${passed}/${results.length} 项`
+        : `FAIL：${failed}/${results.length} 项失败`;
+      summary.classList.toggle("fail", failed > 0);
+
+      const list = document.getElementById("results");
+      list.innerHTML = "";
+      for (const item of results) {
+        const li = document.createElement("li");
+        li.className = item.ok ? "pass" : "fail";
+        const badge = document.createElement("span");
+        badge.className = "badge";
+        badge.textContent = item.ok ? "PASS" : "FAIL";
+        const body = document.createElement("div");
+        const name = document.createElement("div");
+        name.textContent = item.name;
+        body.appendChild(name);
+        if (!item.ok) {
+          const detail = document.createElement("div");
+          detail.className = "detail";
+          detail.textContent = item.detail;
+          body.appendChild(detail);
+        }
+        li.append(badge, body);
+        list.appendChild(li);
+      }
+
+      window.SELFTEST_RESULTS = results;
+      document.body.dataset.status = failed === 0 ? "pass" : "fail";
+    }
+
+    run();
+  </script>
+</body>
+</html>

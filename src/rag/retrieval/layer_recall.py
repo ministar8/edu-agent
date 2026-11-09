@@ -65,7 +65,7 @@ async def _collect_topup_candidates(
 ) -> list[TextEvidence]:
     """对每个缺口层逐集合定向召回，滤掉已存在/错域项，返回带 `topic_relevance` 的候选。"""
     from infra.vectorstore import get_vector_store_manager
-    from schema.task_policy import merge_where_filters
+    from rag.retrieval.policy_filter import merge_where_filters
 
     mgr = get_vector_store_manager()
     candidates: list[TextEvidence] = []
@@ -138,8 +138,8 @@ async def topup_preferred_layers(
     - 按 score 截断，避免无关 advanced 灌满 pack
 
     ★ **资格边界**：本函数只决定「从哪些层补」，**不重写 eligibility**。
-      调用方必须把 policy 的 `eligibility_where()` 传入 `eligibility_where`
-      （与主检索同一条 where），避免 top-up 绕过 doc_role 约束
+      调用方必须把 `policy_filter.eligibility_where(policy)` 的结果传入
+      `eligibility_where`（与主检索同一条 where），避免 top-up 绕过 doc_role 约束
       —— 例如 verify 禁 `exam_answer`，但 top-up 只按 `kb_depth=exams`
       会把 answer.md 拉进池，随后被 Evidence Policy 裁掉，形成空 L3。
     """

@@ -35,7 +35,7 @@ PROBE_TEXT = "探活"
 
 def probe_embedding() -> tuple[bool, str]:
     """用**项目代码路径**探 embedding。"""
-    from rag.common.embeddings import get_embeddings
+    from infra.embeddings import get_embeddings
 
     from core.settings import settings
 

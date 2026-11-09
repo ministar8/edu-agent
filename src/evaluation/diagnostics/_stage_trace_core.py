@@ -179,9 +179,7 @@ def trace_stages() -> Iterator[list[StageStep]]:
 
         else:
 
-            def wrapper(
-                *args, _s: str = stage, _f: Callable[..., Any] = original, **kwargs
-            ) -> Any:
+            def wrapper(*args, _s: str = stage, _f: Callable[..., Any] = original, **kwargs) -> Any:
                 ins = signature((args, kwargs))
                 out = _f(*args, **kwargs)
                 steps.append(StageStep(_s, ins, signature(out)))

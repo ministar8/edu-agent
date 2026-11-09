@@ -1278,9 +1278,9 @@ ChatPromptValue → 子图 messages
 
 | # | 契约 | 不变量 | 锁定测试 |
 |---|------|--------|---------|
-| 1 | **`task_id` 守卫** | `_mark_failed` 只标记「本请求 + 未闭环」的任务；`completed` / `failed` 永不被覆盖 | `tests/test_mark_failed.py`（4 例） |
-| 2 | **`context_mode` 持久** | 新一轮 `prepare_task` 从旧 checkpoint 读上一轮值；`practice → 答案是 A → grade` 能复现 | `tests/test_agent_state.py::test_context_mode_survives_checkpoint` |
-| 3 | **Schema 边界** | 边界 A 入参 = `messages` / `task_context` / `context_mode`；出参 = `messages` / `active_agent` / `task_mode`；`SupervisorState` 必含 `messages` + `remaining_steps` | `tests/test_agent_state.py`（4 例） |
+| 1 | **`task_id` 守卫** | `_mark_failed` 只标记「本请求 + 未闭环」的任务；`completed` / `failed` 永不被覆盖 | `tests/test_service/test_service_failed.py`（5 例） |
+| 2 | **`context_mode` 持久** | 新一轮 `prepare_task` 从旧 checkpoint 读上一轮值；`practice → 答案是 A → grade` 能复现 | `tests/test_agents/test_agent_state.py::test_context_mode_survives_checkpoint` |
+| 3 | **Schema 边界** | 边界 A 入参 = `messages` / `task_context` / `context_mode`；出参 = `messages` / `active_agent` / `task_mode`；`SupervisorState` 必含 `messages` + `remaining_steps` | `tests/test_agents/test_agent_state.py`（4 例） |
 
 > 契约 3 的两个方向都有测试：入参用替身内层图捕获 payload（多一个字段就红），
 > 出参用替身返回值断言键集合（少一个字段就红）。

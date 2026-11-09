@@ -55,6 +55,13 @@ def check_str_is_http(x: str) -> str:
 
 
 class Settings(BaseSettings):
+    """全项目配置的单一真源（读 `.env`，空值不覆盖默认，未知键忽略）。
+
+    模型相关字段在 ``model_post_init`` 里推导与校验：配了哪个网关的 key 就启用
+    哪个网关，``AVAILABLE_MODELS`` 由已启用网关的模型清单汇总而来；一个网关都没配
+    时直接报错（或需显式 ``USE_FAKE_MODEL=true``），避免带着空模型清单启动。
+    """
+
     model_config = SettingsConfigDict(
         env_file=find_dotenv(),
         env_file_encoding="utf-8",
@@ -121,13 +128,18 @@ class Settings(BaseSettings):
     DEFAULT_MODEL: str = ""
     AVAILABLE_MODELS: set[str] = set()
 
-    # ── Embedding（本地 TEI bge-m3）───────────────────
+    # ── Embedding（本地 TEI bge-m3 / 远程 OpenAI 兼容 API）──────
     EMBEDDING_API_KEY: SecretStr | None = None
     EMBEDDING_API_BASE: Annotated[str, BeforeValidator(check_str_is_http)] = (
         "http://localhost:11435"
     )
     EMBEDDING_MODEL: str = "BAAI/bge-m3"
     EMBEDDING_DIM: int = 1024
+    # 单次请求最多几条文本。**换服务商时必须跟着改**：
+    #   TEI 可到 64（本项目保守取 16），阿里云 text-embedding-v4 硬上限 10
+    #   —— 实测 n=16 直接 400 `batch size is invalid, it should not be larger than 10`。
+    # 超限不会崩（批量失败会逐条回退），但入库会从 203 次请求涨到 2026 次，慢一个数量级。
+    EMBEDDING_BATCH_SIZE: int = 16
 
     # ── Reranker（本地 TEI bge-reranker-v2-m3）──────
     RERANK_ENABLED: bool = True
@@ -272,9 +284,14 @@ class Settings(BaseSettings):
     MEMORY_EPISODE_SCAN_LIMIT: int = 50
     # 短期：送入 LLM 的非 system 消息条数上限；0 = 不裁剪
     MEMORY_HISTORY_MAX_MESSAGES: int = 20
+    # 记忆卡：单卡字符上限 / 最多展示的弱项条数（每轮都进上下文，必须封顶）
+    MEMORY_CARD_MAX_CHARS: int = 200
+    MEMORY_CARD_MAX_WEAK: int = 3
     # 长期 episodes 保留：TTL 天数 / 每用户上限；0 = 关闭该项
     MEMORY_EPISODE_TTL_DAYS: int = 90
     MEMORY_EPISODE_MAX_PER_USER: int = 200
+    # 会话 checkpoint 保留天数：超过则整 thread 删除；0 = 关闭清理
+    MEMORY_CHECKPOINT_TTL_DAYS: int = 30
     # Store 向量索引（复用 RAG TEI）；测试可关以免依赖 TEI
     MEMORY_STORE_VECTOR_ENABLED: bool = True
     MEMORY_PRIVACY_REDACT: bool = True
@@ -410,9 +427,11 @@ class Settings(BaseSettings):
     @computed_field  # type: ignore[prop-decorator]
     @property
     def BASE_URL(self) -> str:
+        """本机监听地址（``http://HOST:PORT``），供脚本与文档拼接端点用。"""
         return f"http://{self.HOST}:{self.PORT}"
 
     def is_dev(self) -> bool:
+        """是否开发模式（``MODE=dev``）：决定 uvicorn 是否开热重载。"""
         return self.MODE == "dev"
 
     def export_langsmith_env(self) -> bool:

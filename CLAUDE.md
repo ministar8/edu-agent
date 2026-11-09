@@ -27,15 +27,15 @@
 | `src/rag/` | 检索流水线：`api.py`（产品门面，含 release）、`retriever.py`（测量入口/门面）、`pipeline/`（编排+阶段）、`postprocess/`（RRF/去重/窗口）、`fusion.py`（证据融合）、`reranker.py`、`hyde.py`、`semantic_cache.py`、`ingest.py` |
 | `src/core/` | `settings.py`（配置单例）、`llm.py`（`get_model` / `get_llm` 工厂） |
 | `src/prompts/` | 提示词集中管理（agents 的 system prompt / supervisor 分派 / rag 单轮模板 / service 出题批改模板），import 期校验变量与花括号 |
-| `src/service/` | FastAPI：`service.py`（路由 + SSE）、`auth.py`（JWT）、`threads.py`（会话列表）、`utils.py` |
+| `src/service/` | FastAPI 服务层（应用装配与路由分离）：`service.py`（app / lifespan / 中间件 / 错误契约）、`routes.py`（业务路由）、`stream.py`（SSE 生成器）、`guard.py`（调用编排 + 失败守卫）、`auth.py`（JWT）、`threads.py`、`health.py`、`metrics.py`、`errors.py`、`_sse.py`、`utils.py` |
 | `src/schema/` | Pydantic 协议/领域模型（`schema.py` / `models.py` / `auth.py` / `questions.py` / `grading.py` / `evidence.py` 检索对外契约）；`rag/common/schemas.py` 只放检索链内部 LLM 输出 |
 | `src/memory/` | 短期 checkpointer + 消息窗口 `window.trim_conversation` + 长期 Store（工厂/schema/topic/weak_topics/记忆卡） |
 | `src/db/` | SQLAlchemy User 表与建表逻辑 |
 | `src/document_processing/` | 离线文档清洗工具（**不参与运行时**；原名 `tools/`，与 `agents/tools.py` 消歧） |
 | `static/` | 静态前端（login.html / index.html / app.js / api.js / auth.js / theme.js / style.css） |
 | `knowledge/` | 408 知识库（四科讲义 + 题库 + 学习路线） |
-| `src/evaluation/` | 评测。**三套彼此独立的尺子**：① **`task_eval/`** —— **论文效果章的产出器**（5 任务 `qa/generate/grade/verify/memory` × 66 条 demo case；子命令 `run/sanity/calibrate/rejudge/reprobe/backfill`）；② RAGAS Layer-1（`dataset/adapters/ragas_eval/cli`，组件指标，**不是任务指标**）；③ 检索质量门禁（`retrieval_gate` / `probe_gate` / `telemetry_report`）。★ 版本锚点见 `docs/EXPERIMENTS.md` **§20**（效果）与 §18（检索） |
-| `docs/` | **工程文档**（见 `docs/README.md` 索引）。现行：**`ARCHITECTURE_RETRIEVAL.md` 检索架构总览（as-built + 术语表）** / `ARCHITECTURE.md` 系统架构 / `KB_MASTER_DESIGN.md` 知识库总册 / `RETRIEVAL_LAYER_DESIGN.md` + `RETRIEVAL_POLICY.md` 层设计与策略契约 / `DOCKER.md` 容器 + TEI 端点契约 / **`RETRIEVAL_PLAN.md` 执行方案** / `RETRIEVAL_ROADMAP.md` 路线与**「不做清单」** / `RERANK_SWITCH_ANALYSIS.md` 重排开关分析 / **`EXPERIMENTS.md` 实验总册** |
+| `src/evaluation/` | 评测。**三套彼此独立的尺子**：① **`task_eval/`** —— **论文效果章的产出器**（5 任务 `qa/generate/grade/verify/memory` × 66 条 demo case；子命令 `run/sanity/calibrate/rejudge/reprobe/backfill`）；② RAGAS Layer-1（`dataset/adapters/ragas_eval/cli`，组件指标，**不是任务指标**）；③ 检索质量门禁（`retrieval_gate` / `probe_gate` / `telemetry_report`）。★ 实验数字与版本锚点不随仓库同步，见论文第 6 章或 `evals/results/` 归档 |
+| `docs/` | **工程文档**（见 `docs/README.md` 索引）。现行：**`ARCHITECTURE_RETRIEVAL.md` 检索架构总览（as-built + 术语表）** / `ARCHITECTURE.md` 系统架构 / `KB_MASTER_DESIGN.md` 知识库总册 / `RAG_BOUNDARY_MAP.md` 职责边界与债务台账 / `DOCKER.md` 容器 + TEI 端点契约 |
 
 ## 常用命令
 
@@ -93,8 +93,8 @@ docker compose up --build                # 容器化启动
 
 ## 工作区边界
 
-- **测试套件**：`tests/` 目录下单测约 **300 例**（`tests/test_memory/` 205 例 + `tests/test_document_processing/` 101 例 + 其他），纯本地 I/O、无网络无密钥、不碰真 Store/Chroma。
-- **CI**：只有两条 job（`.github/workflows/ci.yml`），① `ruff check` + `ruff format --check` + `pyrefly check` + `pytest -q`；② 检索质量门禁（只跑默认路由，假 embedding / 重排 off）。`task_eval` 与 Memory Gate 刻意不进 CI（要真密钥、按 token 计费、且模型输出有随机性），改动后需本机手动重跑。
+- **测试套件**：`tests/` 目录下共 **379 例全部通过**（`tests/test_memory/` 94 例 + `tests/test_document_processing/` 101 例 + 其他 184 例），纯本地 I/O、无网络无密钥、不碰真 Store/Chroma。
+- **CI**：本仓**无 CI**。`.github/` 与 `.pre-commit-config.yaml` 已于 2026-11-06（`ed6bf3b`）移除；ruff / pyrefly / pytest 均由本地手动执行。`task_eval` 与 Memory Gate 同样不进自动流程（要真密钥、按 token 计费、且模型输出有随机性），改动后需本机手动重跑。
 - **保留的自研门禁**：`evaluation.gates.retrieval_gate` / `probe_gate`（检索）+ Memory Gate（效果）。
 
 ## 注意事项（精简版）

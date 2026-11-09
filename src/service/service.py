@@ -27,7 +27,7 @@ from agents import get_agent, get_all_agent_info
 from core import settings
 from db import init_db
 from memory import initialize_database, initialize_store
-from memory.retention import acleanup_all_student_episodes
+from memory.retention import acleanup_all_student_episodes, acleanup_stale_threads
 from memory.runtime import set_store
 from memory.safe import safe_remember
 from service.auth import router as auth_router
@@ -78,6 +78,8 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
             logger.info("Agent configured with checkpointer: %s", a.key)
         # 启动时清理过期/超量 episodes；失败不阻断启动
         await safe_remember(lambda: acleanup_all_student_episodes(store), label="episode_retention")
+        # 会话 checkpoint 按 TTL 整 thread 清理；超时则本次只清一部分，下次启动继续
+        await safe_remember(lambda: acleanup_stale_threads(saver), label="checkpoint_retention")
         try:
             yield
         finally:

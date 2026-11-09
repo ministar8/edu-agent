@@ -185,7 +185,9 @@ def build_probe_baseline_payload(observations: list[dict[str, Any]]) -> dict[str
     }
 
 
-def compare_probe_baseline(observations: list[dict[str, Any]], baseline: dict[int, str]) -> list[str]:
+def compare_probe_baseline(
+    observations: list[dict[str, Any]], baseline: dict[int, str]
+) -> list[str]:
     """返回退化项的人类可读描述；空列表表示通过。**纯函数**。
 
     判据：**目标不得在比基线更早的层丢失**（`_stage_index` 不得变小）。

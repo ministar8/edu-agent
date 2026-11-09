@@ -7,7 +7,14 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from pydantic import ValidationError
 
-from memory.schemas import SCHEMA_VERSION, Episode, StudentProfile, excerpt, parse_iso, utc_now_iso
+from memory.schemas import (
+    SCHEMA_VERSION,
+    Episode,
+    StudentProfile,
+    clip_text,
+    parse_iso,
+    utc_now_iso,
+)
 
 
 def test_utc_now_iso_is_parsed_roundtrip() -> None:
@@ -38,20 +45,20 @@ def test_parse_iso_invalid_or_empty_returns_none() -> None:
     assert parse_iso("2026-13-99T00:00:00") is None
 
 
-def test_excerpt_short_text_unchanged() -> None:
-    assert excerpt("avl树") == "avl树"
+def test_clip_text_short_text_unchanged() -> None:
+    assert clip_text("avl树") == "avl树"
 
 
-def test_excerpt_long_text_hits_limit_with_ellipsis() -> None:
+def test_clip_text_long_text_hits_limit_with_ellipsis() -> None:
     text = "字" * 300
-    out = excerpt(text)
+    out = clip_text(text)
     assert len(out) == 120
     assert out.endswith("…")
     assert out[:-1] == "字" * 119
 
 
-def test_excerpt_respects_custom_limit() -> None:
-    out = excerpt("字" * 300, 40)
+def test_clip_text_respects_custom_limit() -> None:
+    out = clip_text("字" * 300, 40)
     assert len(out) == 40
     assert out.endswith("…")
 

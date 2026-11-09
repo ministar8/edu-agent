@@ -79,7 +79,7 @@ RULES = (
     "【错因分析规则】\n"
     "0-59分：必须填写 error_analysis，分析错因与改进建议。\n"
     "60-99分：有错误或遗漏时填写 error_analysis，指出不足之处。\n"
-    "100分：固定填写空字符串 \"\"。\n"
+    '100分：固定填写空字符串 ""。\n'
     "error_analysis 不超过 150 字。\n\n"
     "【反馈长度】\n"
     "feedback 不超过 200 字，简明扼要。\n"
@@ -89,10 +89,13 @@ RULES = (
     "1. 优先使用检索结果或题目元数据中已有的标准知识点名称；\n"
     "2. 不得擅自创造、改写或扩展标准知识点名称；\n"
     "3. 如果无法确认规范知识点名称，不得伪称其来自规范词表，可留空或填写空列表。\n\n"
-    + OUTPUT_FORMAT_RULES + "\n" +
-    LENGTH_LIMIT_RULE + "\n" +
-    STRUCTURED_OUTPUT_RULE + "\n" +
-    SAFETY_RULES
+    + OUTPUT_FORMAT_RULES
+    + "\n"
+    + LENGTH_LIMIT_RULE
+    + "\n"
+    + STRUCTURED_OUTPUT_RULE
+    + "\n"
+    + SAFETY_RULES
 )
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -107,7 +110,7 @@ OUTPUT = (
     "- error_analysis：字符串，错因分析。\n"
     "  0-59分：必须填写，分析错因与改进建议。\n"
     "  60-99分：有错误或遗漏时填写。\n"
-    "  100分：固定填写空字符串 \"\"。\n"
+    '  100分：固定填写空字符串 ""。\n'
     "  不超过 150 字。\n"
     "- knowledge_points：字符串列表，1-3 个考点名称，必须来自规范词表。\n"
     "对应 Pydantic 模型：GradingOutput。"

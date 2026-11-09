@@ -1,4 +1,4 @@
-"""四态判据与复合语义（EVIDENCE_CHAIN.md §1.3/§1.6）。"""
+"""四态判据与复合语义。"""
 
 from __future__ import annotations
 

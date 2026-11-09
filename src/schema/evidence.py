@@ -13,10 +13,19 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 # 工具结果里给模型看的正文最多保留的单文档字符数（完整正文仍在检索链内部）
 DOC_EXCERPT_MAX_CHARS = 400
+
+# 学科代码 → 中文名。与 `rag.ingest_layers._shared.SUBJECTS` 对齐；
+# 本模块不 import rag（见文件头约定），故在此维护一份**纯展示**映射。
+SUBJECT_LABELS: dict[str, str] = {
+    "data_structure": "数据结构",
+    "computer_organization": "计算机组成原理",
+    "operating_system": "操作系统",
+    "computer_network": "计算机网络",
+}
 
 
 class EvidenceDoc(BaseModel):
@@ -25,6 +34,8 @@ class EvidenceDoc(BaseModel):
     evidence_id: str = Field(default="", description="证据 ID")
     source: str = Field(default="unknown", description="来源文件名")
     section_path: str = Field(default="", description="章节路径")
+    subject: str = Field(default="", description="学科代码，如 computer_network")
+    subject_label: str = Field(default="", description="学科中文名，供 UI 直接展示")
     chunk_id: str = Field(default="", description="chunk ID（引用定位）")
     origin: str = Field(
         default="main",
@@ -41,6 +52,13 @@ class EvidenceDoc(BaseModel):
     rerank_score: float = Field(default=0.0, description="重排得分")
     knowledge_points: list[str] = Field(default_factory=list)
     excerpt: str = Field(default="", description="正文摘录（可能截断）")
+
+    @model_validator(mode="after")
+    def _fill_subject_label(self) -> EvidenceDoc:
+        """subject_label 留空时按 subject 自动补中文名，调用方只传代码即可。"""
+        if not self.subject_label and self.subject:
+            self.subject_label = SUBJECT_LABELS.get(self.subject, "")
+        return self
 
 
 class RetrievalResult(BaseModel):

@@ -19,7 +19,13 @@ from memory.weak_topics import (
 )
 
 # 显式阈值，让测试与 settings 调参解耦
-P = {"weak_score": 40.0, "good_score": 80.0, "window_days": 30, "min_weak_hits": 1, "min_good_hits": 2}
+P = {
+    "weak_score": 40.0,
+    "good_score": 80.0,
+    "window_days": 30,
+    "min_weak_hits": 1,
+    "min_good_hits": 2,
+}
 
 
 def ep(  # noqa: PLR0913 — 测试构造器
@@ -57,9 +63,7 @@ def test_in_window_rejects_unparseable_at() -> None:
 def test_resolve_weak_thresholds_falls_back_to_settings() -> None:
     from core.settings import settings
 
-    weak, good, days, min_weak, min_good = _resolve_weak_thresholds(
-        None, None, None, None, None
-    )
+    weak, good, days, min_weak, min_good = _resolve_weak_thresholds(None, None, None, None, None)
     # 单一真源断言：回落值必须逐项等于 settings，而 settings 本身是文档化的缺省
     assert weak == settings.MEMORY_WEAK_SCORE == 60.0
     assert good == settings.MEMORY_GOOD_SCORE == 85.0
@@ -81,11 +85,13 @@ def test_each_kp_of_one_episode_counts_once() -> None:
 
 def test_aggregate_kp_stats_buckets_are_independent() -> None:
     windowed = [
-        ep(score=90, kps=["AVL树"]),   # good +1
-        ep(score=20, kps=["AVL树"]),   # weak +1
-        ep(score=60, kps=["AVL树"]),   # 中间分：两桶都不计
+        ep(score=90, kps=["AVL树"]),  # good +1
+        ep(score=20, kps=["AVL树"]),  # weak +1
+        ep(score=60, kps=["AVL树"]),  # 中间分：两桶都不计
     ]
-    stats = _aggregate_kp_stats(windowed, weak_score=40.0, good_score=80.0, allow_legacy_fallback=False)
+    stats = _aggregate_kp_stats(
+        windowed, weak_score=40.0, good_score=80.0, allow_legacy_fallback=False
+    )
     assert stats == {"平衡二叉树": {"weak": 1, "good": 1}}
 
 

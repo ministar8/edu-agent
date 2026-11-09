@@ -175,38 +175,31 @@ class TaskPolicy(BaseModel):
             layers.append("exams")
         return layers
 
-    def eligibility_where(self) -> dict | None:
-        """召回侧 Chroma where（安全前置，见 RETRIEVAL_LAYER_DESIGN §6）。
+    @property
+    def blocked_doc_roles(self) -> tuple[str, ...]:
+        """当前策略禁止进入候选的 doc_role（纯语义，不含存储语法）。
 
-        只约束 `doc_role` / `kb_depth`；与 Evidence Policy 双保险。
-        practice/learn/method 全面禁 L3 时，同时排除 `kb_depth=exams`，
-        避免旧 `questions/` 无 doc_role  chunk 钻空。
+        召回侧据此生成过滤条件，但「怎么过滤」由检索层翻译
+        （``rag.retrieval.policy_filter``）—— 契约层不该知道 Chroma 的查询 DSL。
+        与 Evidence Policy 的 ``_resource_blocked`` 构成双保险，缺一不可。
         """
-        ne: list[dict] = []
+        blocked: list[str] = []
         if not self.exam_resources.allows("answer"):
-            ne.append({"doc_role": {"$ne": "exam_answer"}})
+            blocked.append("exam_answer")
         if not self.exam_resources.allows("question"):
-            ne.append({"doc_role": {"$ne": "exam_item"}})
+            blocked.append("exam_item")
         if not self.exam_resources.allows("paper"):
-            ne.append({"doc_role": {"$ne": "exam_paper"}})
-        # 三种 L3 资源全禁时，整体不要 kb_depth=exams（含旧无 doc_role 题库）
-        if all(not self.exam_resources.allows(r) for r in ("question", "answer", "paper")):
-            ne.append({"kb_depth": {"$ne": "exams"}})
-        if not ne:
-            return None
-        if len(ne) == 1:
-            return ne[0]
-        return {"$and": ne}
+            blocked.append("exam_paper")
+        return tuple(blocked)
 
+    @property
+    def blocks_exam_depth(self) -> bool:
+        """三种 L3 资源全禁时整体排除 ``kb_depth=exams``。
 
-def merge_where_filters(*filters: dict | None) -> dict | None:
-    """合并多个 Chroma where；全空返回 None。"""
-    parts = [f for f in filters if f]
-    if not parts:
-        return None
-    if len(parts) == 1:
-        return parts[0]
-    return {"$and": parts}
+        只按 doc_role 过滤会漏掉旧 ``questions/`` 里没有 doc_role 的 chunk，
+        因此全禁时再压一层 kb_depth。
+        """
+        return all(not self.exam_resources.allows(r) for r in ("question", "answer", "paper"))
 
 
 class LayerWeightProfile(BaseModel):

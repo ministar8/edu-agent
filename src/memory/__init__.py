@@ -19,7 +19,12 @@ from memory.namespaces import (
 from memory.privacy import redact_pii
 from memory.profile import aget_profile, aupsert_profile
 from memory.remember import record_grade, record_question
-from memory.retention import acleanup_all_student_episodes, acleanup_user_episodes
+from memory.retention import (
+    CheckpointCleanupStats,
+    acleanup_all_student_episodes,
+    acleanup_stale_threads,
+    acleanup_user_episodes,
+)
 from memory.runtime import get_store, set_store
 from memory.safe import safe_remember
 from memory.schemas import SCHEMA_VERSION, Episode, StudentProfile, utc_now_iso
@@ -42,12 +47,14 @@ def initialize_store():
 
 __all__ = [
     "SCHEMA_VERSION",
+    "CheckpointCleanupStats",
     "Episode",
     "StudentProfile",
     "a_recompute_weak_topics",
     "aappend_episode",
     "abuild_memory_card",
     "acleanup_all_student_episodes",
+    "acleanup_stale_threads",
     "acleanup_user_episodes",
     "aget_profile",
     "arecent_episodes",

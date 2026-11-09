@@ -1,496 +1,76 @@
-// 凭证存放在 httpOnly cookie 中（JS 读不到，也不该读），改为向服务端确认会话。
-// 同源 fetch 默认携带 cookie，因此后续请求无需再手动附带 Authorization 头。
+/**
+ * 入口：发送消息、事件绑定、启动。
+ * 渲染在 ui.js，会话与模型数据在 data.js。
+ */
+import { API, apiPost, safeStorage } from "./api.js";
+import { Markdown } from "./markdown.js";
+import { Stream } from "./stream.js";
+import {
+  appendMessage, createRow, buildActions, buildCitations, scrollToBottom, setGenerating, autoGrow,
+  openSidebar, closeSidebar, bindStarters, showMessagesError, showMessagesLoading,
+  showThreadsError, showThreadsLoading,
+} from "./ui.js";
+import {
+  state, loadUser, loadThreads, loadHistory, loadModelInfo, watchHealth,
+  newThread, currentModelRef, deriveTitle, setThreadTitle,
+} from "./data.js";
 
 const messagesEl = document.getElementById("messages");
-// 空态 HTML 快照：切换会话 / 新建会话时用它恢复
-const EMPTY_HINT_HTML = messagesEl.innerHTML;
+const inputEl = document.getElementById("chat-input");
+const stopBtn = document.getElementById("stop-btn");
+const scrimEl = document.getElementById("scrim");
+const menuBtn = document.getElementById("menu-btn");
 
-let USER_INITIAL = "我";
-let sending = false;
+let streamController = null;
 
-/** 生成会话 ID。非安全上下文（如内网 http）没有 crypto.randomUUID，需兜底。 */
-function newId() {
-  if (window.crypto && typeof window.crypto.randomUUID === "function") {
-    return window.crypto.randomUUID();
-  }
-  return "t-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10);
+function abortActiveRequests() {
+  streamController?.abort();
+  state.historyController?.abort();
+  state.threadsController?.abort();
 }
 
-async function loadUser() {
-  const res = await apiGet(API.me);
-  if (!res.ok) {
-    localStorage.removeItem("user");
-    location.href = "/login.html";
-    return;
+menuBtn.addEventListener("click", openSidebar);
+scrimEl.addEventListener("click", closeSidebar);
+
+// 抽屉只在窄屏成立；拉宽后把展开态收回，避免 aria-expanded 长期为 true。
+const desktopQuery = window.matchMedia("(min-width: 861px)");
+desktopQuery.addEventListener?.("change", () => {
+  if (desktopQuery.matches) {
+    menuBtn.setAttribute("aria-expanded", "false");
+    menuBtn.setAttribute("aria-label", "打开会话列表");
   }
-  const u = await res.json();
-  localStorage.setItem("user", JSON.stringify(u)); // 仅用于首屏展示，不含凭证
-  const name = u.display_name || u.username || "";
-  document.getElementById("user-name").textContent = name;
-  document.getElementById("user-role").textContent = u.role || "";
-  document.getElementById("user-avatar").textContent = name ? name.trim().charAt(0) : "·";
-  USER_INITIAL = name ? name.trim().charAt(0) : "我";
-}
-
-let threadId = localStorage.getItem("threadId") || newId();
-localStorage.setItem("threadId", threadId);
-
-// ── 视图切换（当前仅智能问答） ──
-const titles = { chat: "智能问答" };
-document.querySelectorAll(".nav-item").forEach((item) => {
-  item.onclick = () => {
-    const view = item.dataset.view;
-    document.querySelectorAll(".nav-item").forEach((i) => i.classList.toggle("active", i === item));
-    document.querySelectorAll(".view").forEach((v) => v.classList.toggle("active", v.id === `view-${view}`));
-    document.getElementById("view-title").textContent = titles[view];
-  };
 });
 
-document.getElementById("logout").onclick = async () => {
+window.addEventListener("beforeunload", abortActiveRequests);
+window.addEventListener("pagehide", abortActiveRequests);
+
+document.getElementById("logout").addEventListener("click", async () => {
+  abortActiveRequests();
   await apiPost(API.logout).catch(() => {});
-  localStorage.removeItem("user");
+  safeStorage.remove("user");
   location.href = "/login.html";
-};
+});
 
-// ── 极简 Markdown 渲染（无外部依赖，先转义再渲染，天然防 XSS） ──
-function escapeHtml(s) {
-  return s
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
-
-// 行内元素：行内代码 → 加粗 → 链接（顺序重要，代码优先避免内部被继续解析）
-function renderInline(s) {
-  return s
-    .replace(/`([^`]+)`/g, "<code>$1</code>")
-    .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
-    .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
-}
-
-function splitTableRow(line) {
-  return line
-    .trim()
-    .replace(/^\|/, "")
-    .replace(/\|$/, "")
-    .split("|")
-    .map((s) => s.trim());
-}
-
-// 判断一行是否为块级元素起点（用于段落的行合并终止条件）
-function isBlockStart(line) {
-  return (
-    /^\s*```/.test(line) ||
-    /^\s*#{1,6}\s+/.test(line) ||
-    /^\s*>\s?/.test(line) ||
-    /^\s*[-*]\s+/.test(line) ||
-    /^\s*\d+[.)]\s+/.test(line) ||
-    /^\s*\|.*\|\s*$/.test(line)
-  );
-}
-
-function renderMarkdown(text) {
-  const lines = String(text || "").split("\n");
-  const out = [];
-  let i = 0;
-
-  while (i < lines.length) {
-    const line = lines[i];
-
-    // 代码块
-    if (/^\s*```/.test(line)) {
-      const code = [];
-      i++;
-      while (i < lines.length && !/^\s*```/.test(lines[i])) {
-        code.push(lines[i]);
-        i++;
-      }
-      i++; // 跳过结束围栏
-      out.push(`<pre><code>${escapeHtml(code.join("\n"))}</code></pre>`);
-      continue;
-    }
-
-    // 标题
-    const heading = line.match(/^\s*(#{1,6})\s+(.*)$/);
-    if (heading) {
-      const level = heading[1].length;
-      out.push(`<h${level}>${renderInline(escapeHtml(heading[2]))}</h${level}>`);
-      i++;
-      continue;
-    }
-
-    // 引用
-    if (/^\s*>\s?/.test(line)) {
-      const items = [];
-      while (i < lines.length && /^\s*>\s?/.test(lines[i])) {
-        items.push(lines[i].replace(/^\s*>\s?/, ""));
-        i++;
-      }
-      out.push(`<blockquote>${renderInline(escapeHtml(items.join(" ")))}</blockquote>`);
-      continue;
-    }
-
-    // 表格（当前行含 | 且下一行是分隔行）
-    if (
-      /^\s*\|.*\|\s*$/.test(line) &&
-      i + 1 < lines.length &&
-      /^\s*\|?[\s:|-]+\|?\s*$/.test(lines[i + 1]) &&
-      lines[i + 1].includes("-")
-    ) {
-      const headers = splitTableRow(line);
-      i += 2; // 跳过分隔行
-      const rows = [];
-      while (i < lines.length && lines[i].includes("|")) {
-        rows.push(splitTableRow(lines[i]));
-        i++;
-      }
-      const thead = `<tr>${headers.map((c) => `<th>${renderInline(escapeHtml(c))}</th>`).join("")}</tr>`;
-      const tbody = rows
-        .map((r) => `<tr>${r.map((c) => `<td>${renderInline(escapeHtml(c))}</td>`).join("")}</tr>`)
-        .join("");
-      out.push(`<table><thead>${thead}</thead><tbody>${tbody}</tbody></table>`);
-      continue;
-    }
-
-    // 无序列表
-    if (/^\s*[-*]\s+/.test(line)) {
-      const items = [];
-      while (i < lines.length && /^\s*[-*]\s+/.test(lines[i])) {
-        items.push(lines[i].replace(/^\s*[-*]\s+/, ""));
-        i++;
-      }
-      out.push(`<ul>${items.map((it) => `<li>${renderInline(escapeHtml(it))}</li>`).join("")}</ul>`);
-      continue;
-    }
-
-    // 有序列表
-    if (/^\s*\d+[.)]\s+/.test(line)) {
-      const items = [];
-      while (i < lines.length && /^\s*\d+[.)]\s+/.test(lines[i])) {
-        items.push(lines[i].replace(/^\s*\d+[.)]\s+/, ""));
-        i++;
-      }
-      out.push(`<ol>${items.map((it) => `<li>${renderInline(escapeHtml(it))}</li>`).join("")}</ol>`);
-      continue;
-    }
-
-    // 空行
-    if (line.trim() === "") {
-      i++;
-      continue;
-    }
-
-    // 普通段落：合并连续非空、非块级起始的行
-    const para = [];
-    while (i < lines.length && lines[i].trim() !== "" && !isBlockStart(lines[i])) {
-      para.push(lines[i].trim());
-      i++;
-    }
-    if (para.length) {
-      out.push(`<p>${renderInline(escapeHtml(para.join(" ")))}</p>`);
-    }
-  }
-
-  return out.join("");
-}
-
-// ═══════════════════════════════════════════════════════════════
-// 消息渲染：头像 + 气泡 + 操作行
-// ═══════════════════════════════════════════════════════════════
-
-function scrollToBottom() {
-  messagesEl.scrollTop = messagesEl.scrollHeight;
-}
-
-/** 复制文本。优先用 Clipboard API，非安全上下文回退到临时 textarea。 */
-async function copyText(text) {
-  try {
-    if (navigator.clipboard && window.isSecureContext) {
-      await navigator.clipboard.writeText(text);
-      return true;
-    }
-  } catch {
-    /* 落到下面的兜底方案 */
-  }
-  try {
-    const ta = document.createElement("textarea");
-    ta.value = text;
-    ta.setAttribute("readonly", "");
-    ta.style.position = "absolute";
-    ta.style.left = "-9999px";
-    document.body.appendChild(ta);
-    ta.select();
-    const ok = document.execCommand("copy");
-    document.body.removeChild(ta);
-    return ok;
-  } catch {
-    return false;
-  }
-}
-
-/**
- * 操作行。
- * question 有值时才提供「重新生成」—— 历史记录里的回答没有关联的提问。
- */
-function buildActions(rawText, question) {
-  const bar = document.createElement("div");
-  bar.className = "msg-actions";
-
-  const copy = document.createElement("button");
-  copy.type = "button";
-  copy.textContent = "复制";
-  copy.onclick = async () => {
-    const ok = await copyText(rawText);
-    copy.textContent = ok ? "已复制" : "复制失败";
-    setTimeout(() => { copy.textContent = "复制"; }, 1500);
-  };
-  bar.appendChild(copy);
-
-  if (question) {
-    const regen = document.createElement("button");
-    regen.type = "button";
-    regen.textContent = "重新生成";
-    regen.onclick = () => sendMessage(question);
-    bar.appendChild(regen);
-  }
-  return bar;
-}
-
-/**
- * 引用溯源块：可折叠的来源列表（文件名 + 章节路径 + 分数 + 摘录）。
- *
- * 数据来自后端 `custom` 事件的 `kind === "retrieval_docs"`
- * （发端见 src/agents/tools.py 的 `_docs_sink`）。
- * 用原生 <details> 做折叠 —— 不写 JS 就有可访问的展开/收起。
- */
-function buildCitations(docs) {
-  const wrap = document.createElement("details");
-  wrap.className = "citations";
-
-  const summary = document.createElement("summary");
-  summary.textContent = `引用来源（${docs.length}）`;
-  wrap.appendChild(summary);
-
-  const list = document.createElement("ol");
-  list.className = "citation-list";
-
-  for (const d of docs) {
-    const li = document.createElement("li");
-
-    const source = document.createElement("div");
-    source.className = "citation-source";
-    source.textContent = d.source || "未知来源";
-    li.appendChild(source);
-
-    if (d.section_path) {
-      const path = document.createElement("div");
-      path.className = "citation-path";
-      path.textContent = d.section_path;
-      li.appendChild(path);
-    }
-
-    const meta = [];
-    if (typeof d.score === "number") meta.push(`得分 ${d.score.toFixed(4)}`);
-    if (typeof d.rerank_score === "number" && d.rerank_score > 0) {
-      meta.push(`重排 ${d.rerank_score.toFixed(4)}`);
-    }
-    if (meta.length) {
-      const m = document.createElement("div");
-      m.className = "citation-meta";
-      m.textContent = meta.join(" · ");
-      li.appendChild(m);
-    }
-
-    if (d.excerpt) {
-      const ex = document.createElement("div");
-      ex.className = "citation-excerpt";
-      ex.textContent = d.excerpt;
-      li.appendChild(ex);
-    }
-
-    list.appendChild(li);
-  }
-
-  wrap.appendChild(list);
-  return wrap;
-}
-
-/**
- * 创建一条消息行，返回 { row, bubble, body }。
- * opts.markdown 为真按 Markdown 渲染；opts.actions 为真在气泡下方挂操作行。
- * 工具消息不占头像位。
- */
-function createRow(type, text, opts = {}) {
-  const row = document.createElement("div");
-  row.className = `msg-row ${type}`;
-
-  const body = document.createElement("div");
-  body.className = "msg-body";
-
-  const bubble = document.createElement("div");
-  bubble.className = `msg ${type}`;
-  if (opts.markdown) bubble.innerHTML = renderMarkdown(text);
-  else bubble.textContent = text;
-  body.appendChild(bubble);
-
-  if (opts.actions && text) body.appendChild(buildActions(text, opts.question));
-
-  if (type === "tool") {
-    row.appendChild(body);
-  } else {
-    const avatar = document.createElement("div");
-    avatar.className = `avatar ${type === "user" ? "user" : "ai"}`;
-    avatar.textContent = type === "user" ? USER_INITIAL : "AI";
-    row.append(avatar, body);
-  }
-
-  return { row, bubble, body };
-}
-
-function appendMessage(type, text, opts = {}) {
-  const hint = messagesEl.querySelector(".empty-hint");
-  if (hint) hint.remove();
-  const { row } = createRow(type, text, opts);
-  messagesEl.appendChild(row);
-  scrollToBottom();
-  return row;
-}
-
-function showEmptyHint() {
-  messagesEl.innerHTML = EMPTY_HINT_HTML;
-  const start = document.getElementById("start-btn");
-  if (start) start.onclick = () => document.getElementById("chat-input").focus();
-}
-
-// ═══════════════════════════════════════════════════════════════
-// 会话列表
-// ═══════════════════════════════════════════════════════════════
-
-function groupLabel(iso) {
-  if (!iso) return "更早";
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "更早";
-  const now = new Date();
-  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-  const day = 86400000;
-  const t = d.getTime();
-  if (t >= startOfToday) return "今天";
-  if (t >= startOfToday - day) return "昨天";
-  if (t >= startOfToday - 7 * day) return "7 天内";
-  return "更早";
-}
-
-function markActiveThread() {
-  document.querySelectorAll(".thread-item").forEach((btn) => {
-    btn.classList.toggle("active", btn.dataset.threadId === threadId);
-  });
-}
-
-function renderThreads(list) {
-  const el = document.getElementById("thread-list");
-  el.innerHTML = "";
-  if (!list.length) {
-    const empty = document.createElement("div");
-    empty.className = "thread-empty";
-    empty.textContent = "暂无历史会话";
-    el.appendChild(empty);
-    return;
-  }
-  let lastGroup = null;
-  for (const t of list) {
-    const group = groupLabel(t.updated_at);
-    if (group !== lastGroup) {
-      const head = document.createElement("div");
-      head.className = "thread-group";
-      head.textContent = group;
-      el.appendChild(head);
-      lastGroup = group;
-    }
-    const title = t.title || "（新会话）";
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "thread-item";
-    btn.dataset.threadId = t.thread_id;
-    btn.textContent = title;
-    btn.title = title;
-    btn.onclick = () => switchThread(t.thread_id);
-    el.appendChild(btn);
-  }
-  markActiveThread();
-}
-
-async function loadThreads() {
-  try {
-    const res = await apiGet(`${API.threads}?limit=30`);
-    if (!res.ok) return;
-    const data = await res.json();
-    renderThreads(data.threads || []);
-  } catch {
-    /* 会话列表失败不应影响主流程 */
-  }
-}
-
-async function loadHistory() {
-  let list = [];
-  try {
-    const res = await apiPost(API.history, { thread_id: threadId });
-    if (res.ok) list = (await res.json()).messages || [];
-  } catch {
-    list = [];
-  }
-  // 请求期间用户可能已开始发送 —— 放弃渲染，避免把新消息冲掉
-  if (sending) return;
-
-  messagesEl.innerHTML = "";
-  const visible = list.filter(
-    (m) => m && (m.type === "human" || m.type === "ai" || m.type === "tool")
-  );
-  if (!visible.length) {
-    showEmptyHint();
-    return;
-  }
-  for (const m of visible) {
-    if (m.type === "human") appendMessage("user", m.content);
-    else if (m.type === "ai") appendMessage("ai", m.content, { markdown: true, actions: true });
-    else appendMessage("tool", m.content);
-  }
-  scrollToBottom();
-}
-
-async function switchThread(id) {
-  if (!id || id === threadId) return;
-  threadId = id;
-  localStorage.setItem("threadId", threadId);
-  markActiveThread();
-  await loadHistory();
-}
-
-function newThread() {
-  threadId = newId();
-  localStorage.setItem("threadId", threadId);
-  showEmptyHint();
-  markActiveThread();
-  document.getElementById("chat-input").focus();
-}
-
-// ═══════════════════════════════════════════════════════════════
-// 聊天（SSE 流式）
-// ═══════════════════════════════════════════════════════════════
+stopBtn.addEventListener("click", () => {
+  streamController?.abort();
+});
 
 async function sendMessage(message) {
-  if (sending) return;
-  sending = true;
-  const sendBtn = document.getElementById("send-btn");
-  sendBtn.disabled = true;
+  if (state.sending) return;
+  state.sending = true;
+  streamController?.abort();
+  const controller = new AbortController();
+  streamController = controller;
 
+  setGenerating(true);
+
+  const isFirst = !!messagesEl.querySelector(".empty-hint");
   appendMessage("user", message);
+  if (isFirst) setThreadTitle(deriveTitle(message));
 
-  const hint = messagesEl.querySelector(".empty-hint");
-  if (hint) hint.remove();
   const { row: aiRow, bubble, body } = createRow("ai", "");
   messagesEl.appendChild(aiRow);
+  messagesEl.setAttribute("aria-busy", "true");
   scrollToBottom();
 
   // 检索阶段进度：后端在检索链每个阶段前通过 custom 事件下发 stage id
@@ -522,6 +102,7 @@ async function sendMessage(message) {
 
   let streamStarted = false;
   let failed = false;
+  let aborted = false;
   const stopThinking = () => {
     if (streamStarted) return;
     streamStarted = true;
@@ -534,28 +115,23 @@ async function sendMessage(message) {
   let tokenRaw = "";
 
   try {
-    const res = await apiPost(API.stream, { message, thread_id: threadId });
+    const payload = { message, thread_id: state.threadId };
+    const chosenModel = currentModelRef();
+    if (chosenModel) payload.model = chosenModel;
+
+    const res = await apiPost(
+      API.stream,
+      payload,
+      { signal: controller.signal }
+    );
     if (!res.ok || !res.body) {
       stopThinking();
       failed = true;
       bubble.textContent = res.status === 401 ? "登录已失效，请重新登录" : `请求失败 (${res.status})`;
       return;
     }
-    const reader = res.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = "";
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      const chunks = buffer.split("\n\n");
-      buffer = chunks.pop();
-      for (const chunk of chunks) {
-        if (!chunk.startsWith("data: ")) continue;
-        const data = chunk.slice(6);
-        if (data === "[DONE]") continue;
-        let evt;
-        try { evt = JSON.parse(data); } catch { continue; }
+    await Stream.consume(res, {
+      onEvent(evt) {
         if (evt.type === "token") {
           tokenRaw += evt.content;
           stopThinking();
@@ -592,45 +168,98 @@ async function sendMessage(message) {
           bubble.textContent = expertRaw || tokenRaw;
         }
         scrollToBottom();
-      }
-    }
+      },
+      onParseError(err, raw) {
+        console.warn("SSE 事件解析失败", err, raw);
+      },
+    });
   } catch (e) {
     stopThinking();
+    if (e.name === "AbortError") {
+      aborted = true;
+      return;
+    }
     failed = true;
     bubble.textContent = `网络错误：${e.message}`;
   } finally {
+    if (streamController === controller) streamController = null;
+    messagesEl.setAttribute("aria-busy", "false");
     clearInterval(timer);
     const finalText = expertRaw || tokenRaw;
     if (finalText) {
-      bubble.innerHTML = renderMarkdown(finalText);
+      bubble.innerHTML = Markdown.render(finalText);
       // 引用来源排在回答下方、操作行之上（先看到出处，再看到操作）
       if (retrievalDocs.length) body.appendChild(buildCitations(retrievalDocs));
+      if (aborted) {
+        const note = document.createElement("div");
+        note.className = "msg-stopped";
+        note.textContent = "已停止生成";
+        body.appendChild(note);
+      }
       body.appendChild(buildActions(finalText, message));
+    } else if (aborted) {
+      bubble.textContent = "已停止生成";
     } else if (!failed) {
       bubble.textContent = "（没有收到回复，请重试）";
     }
-    sending = false;
-    sendBtn.disabled = false;
-    loadThreads(); // 会话标题 / 排序可能变化
+    state.sending = false;
+    setGenerating(false);
+    loadThreads({ silent: true }); // 会话标题 / 排序可能变化
     scrollToBottom();
   }
 }
 
-document.getElementById("chat-form").onsubmit = (e) => {
+inputEl.addEventListener("input", autoGrow);
+
+// IME：composition 期间不发送；部分浏览器在 compositionend 后仍给
+// keydown Enter 带 keyCode 229，一并兜底。
+let composing = false;
+inputEl.addEventListener("compositionstart", () => {
+  composing = true;
+});
+inputEl.addEventListener("compositionend", () => {
+  composing = false;
+});
+inputEl.addEventListener("keydown", (e) => {
+  if (e.key !== "Enter" || e.shiftKey || e.isComposing || composing || e.keyCode === 229) {
+    return;
+  }
   e.preventDefault();
-  const input = document.getElementById("chat-input");
-  const v = input.value.trim();
+  document.getElementById("chat-form").requestSubmit();
+});
+
+document.getElementById("chat-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  // 响应进行中按 Enter / 点发送不清空输入，避免把用户正在输入的内容丢掉
+  if (state.sending) return;
+  const v = inputEl.value.trim();
   if (!v) return;
-  input.value = "";
+  inputEl.value = "";
+  autoGrow();
   sendMessage(v);
-};
+});
 
-document.getElementById("start-btn").onclick = () => document.getElementById("chat-input").focus();
-document.getElementById("new-thread").onclick = newThread;
+document.getElementById("new-thread").addEventListener("click", newThread);
+bindStarters(sendMessage);
 
-// ── 启动：先确认用户（决定头像首字），再拉会话列表与当前会话历史 ──
-(async () => {
-  await loadUser();
-  loadThreads();
-  await loadHistory();
-})();
+// ── 启动：先确认用户，再拉会话列表与当前会话历史 ──────────────
+async function boot() {
+  showMessagesLoading();
+  showThreadsLoading();
+
+  const user = await loadUser();
+  if (!user.ok) {
+    if (user.redirect) return;
+    showMessagesError(user.error || "加载失败", boot);
+    showThreadsError(user.error || "会话列表加载失败", boot);
+    return;
+  }
+
+  await Promise.allSettled([loadThreads(), loadHistory(), loadModelInfo()]);
+  watchHealth();
+}
+
+// 初始化输入框高度：rows="1" 的默认高度小于实际行高，不校正会多出一条滚动条
+autoGrow();
+
+boot();

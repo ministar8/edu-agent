@@ -63,7 +63,10 @@ def test_content_status_empty() -> None:
 
 
 def test_content_status_placeholder() -> None:
-    assert _detect_content_status(doc("正文之前的内容。此处插入图示。正文之后的内容。", "a.md")) == "placeholder"
+    assert (
+        _detect_content_status(doc("正文之前的内容。此处插入图示。正文之后的内容。", "a.md"))
+        == "placeholder"
+    )
 
 
 def test_content_status_truncated_odd_fences() -> None:
@@ -115,9 +118,15 @@ def test_resolve_segment_profile_by_category() -> None:
 
 def test_resolve_segment_profile_by_source_ext() -> None:
     # ★ 消费前提：解析读 metadata["source_ext"] 字段（清洗管线会设），不解析 source_path 后缀
-    assert _resolve_segment_profile(doc("", "a.md", source_ext=".md")).window_size == 30  # .md → tech
-    assert _resolve_segment_profile(doc("", "b.pdf", source_ext=".pdf")).diff_threshold == 0.55  # .pdf → paper
-    assert _resolve_segment_profile(doc("", "c.txt", source_ext=".txt")).min_chunk == 500  # .txt → default
+    assert (
+        _resolve_segment_profile(doc("", "a.md", source_ext=".md")).window_size == 30
+    )  # .md → tech
+    assert (
+        _resolve_segment_profile(doc("", "b.pdf", source_ext=".pdf")).diff_threshold == 0.55
+    )  # .pdf → paper
+    assert (
+        _resolve_segment_profile(doc("", "c.txt", source_ext=".txt")).min_chunk == 500
+    )  # .txt → default
 
 
 # ── PDF 标题行检测 ──────────────────────────────────────────────────
@@ -169,7 +178,10 @@ def test_segments_from_split_indices_maps_and_filters() -> None:
     # 词位置: 0/3/6
     segs = _segments_from_split_indices(text, [1], [0, 3, 6], min_chunk=2)
     # split@词1 → char 3；段[0,3) len3 ≥2 → 保留；余段[3,9) 6 字符
-    assert segs == [{"position": 0, "label": "", "char_count": 3}, {"position": 3, "label": "", "char_count": 6}]
+    assert segs == [
+        {"position": 0, "label": "", "char_count": 3},
+        {"position": 3, "label": "", "char_count": 6},
+    ]
 
 
 def test_segments_from_split_indices_out_of_range_falls_to_end() -> None:

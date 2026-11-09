@@ -137,7 +137,9 @@ def test_transform_change_labels_in_order() -> None:
 
 
 def test_transform_no_change_no_labels() -> None:
-    _, changes = _apply_text_transforms("完全正常的中文句子。", simplify=False, normalize_dates=True, normalize_lists=True)
+    _, changes = _apply_text_transforms(
+        "完全正常的中文句子。", simplify=False, normalize_dates=True, normalize_lists=True
+    )
     assert changes == []
 
 
@@ -163,8 +165,13 @@ def test_normalize_documents_skips_unchanged_and_empty() -> None:
 
 def test_normalize_documents_md_heading_jump_detection_only_for_md() -> None:
     # ★ 消费前提：检测读 metadata["source_ext"] 字段（cleaner 管线会设），后缀本身不读取
-    md_doc = Document(page_content="１２\n# 章\n### 节\n", metadata={"source_path": "k/x.md", "source_ext": ".md"})
-    txt_doc = Document(page_content="１２\n# 章\n### 节\n", metadata={"source_path": "k/x.txt", "source_ext": ".txt"})
+    md_doc = Document(
+        page_content="１２\n# 章\n### 节\n", metadata={"source_path": "k/x.md", "source_ext": ".md"}
+    )
+    txt_doc = Document(
+        page_content="１２\n# 章\n### 节\n",
+        metadata={"source_path": "k/x.txt", "source_ext": ".txt"},
+    )
     normalize_documents([md_doc, txt_doc])
     # .md：文本有变化 → 标题跳跃并入 changes 且写 metadata
     assert md_doc.metadata["normalization_changes"] == ["fullwidth→halfwidth", "heading_jumps(1)"]

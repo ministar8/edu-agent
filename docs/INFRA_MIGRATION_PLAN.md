@@ -105,7 +105,7 @@ async def call_structured[T: BaseModel](prompt, schema, *, temperature, timeout,
   行为等价：现有 KV 解析对 `QueryClassifyResult/DecomposeResult` 本来就会 validate 失败，
   只有 `GradingResult` 能救回。
 - `llm_calls.py:398` 注释声称「gate `⑨g` 断言覆盖 schema 全部字段」——**全仓不存在该 gate**
-  （已 grep 确认）。拆文件时补一个真实测试替代：`tests/test_grading_salvage.py`，
+  （已 grep 确认）。拆文件时补一个真实测试替代：`tests/test_agents/test_grading_salvage.py`，
   断言 `{score, feedback, is_wrong, error_analysis, knowledge_points}` 全字段可从裸文本救回。
 
 **A3. import 更新（全量 5 处）**
@@ -156,8 +156,6 @@ async def call_structured[T: BaseModel](prompt, schema, *, temperature, timeout,
 | `rag/chunking/splitter/_core.py:33` | `infra.metrics` |
 | `rag/retrieval/pipeline/_orchestrator.py:13` | `infra.metrics` |
 | `evaluation/diagnostics/telemetry_report.py:83` | `from infra.metrics import DEFAULT_METRICS_PATH` |
-| `tests/test_metrics_sampling.py:20` | `from infra.metrics import MetricsWriter` |
-| `tests/test_telemetry_report_counts.py:16` | `from infra.metrics import MetricsWriter` |
 | `rag/common/errors.py` 壳 | 转发 `infra.errors` |
 
 **B3. 保留 `metrics` 的关键性质**：它**刻意不 import `core.settings`**（只读 `os.environ`，
@@ -189,11 +187,11 @@ async def call_structured[T: BaseModel](prompt, schema, *, temperature, timeout,
 | `rag/common/_vectorstore_base.py:18` | `infra.embeddings` | D 批会搬该文件，先改前缀 |
 | `rag/common/_vectorstore_query.py:76` | `infra.embeddings` | — |
 | `rag/retrieval/semantic_cache.py:301` | `infra.embeddings` | 唯一换算点 |
-| `tests/test_query_embedding_cache.py:16` | `from infra.embeddings import ...` | 3 个公开名 |
+| `tests/test_rag/test_query_embedding_cache.py:16` | `from infra.embeddings import ...` | 3 个公开名 |
 | `schema/evidence.py:37` | 仅注释路径 | 无代码影响 |
 
 **C. 完成判据**：`grep -rn "rag.common.embeddings" src tests` 只剩壳；
-`test_query_embedding_cache.py` 通过（monkeypatch 类方法仍作用于同一类对象）。
+`tests/test_rag/test_query_embedding_cache.py` 通过（monkeypatch 类方法仍作用于同一类对象）。
 
 ---
 
@@ -226,7 +224,7 @@ async def call_structured[T: BaseModel](prompt, schema, *, temperature, timeout,
 
 ### Batch E — 护栏收紧 + 文档同步 + 壳删除
 
-**E1. 扩展 `tests/test_rag_boundaries.py`**（当前 4 条）：
+**E1. 扩展 `tests/test_rag/test_rag_boundaries.py`**（当前 4 条）：
 
 | 新规则 | 说明 |
 |---|---|
@@ -286,7 +284,7 @@ from infra.embeddings import __all__  # noqa: F401
 3. **单例语义不变**：`metrics` 单例、`get_vector_store_manager()` 单例、`get_embeddings()`
    都是模块级对象/函数；壳与实现指向**同一个模块对象**，不会二次构造。
 4. **monkeypatch 兼容**：`verify_agent_chain.py` 补丁的是 `grading_mod.call_structured`
-   （被 import 进 grading 命名空间的符号），与模块路径无关；`test_query_embedding_cache.py`
+   （被 import 进 grading 命名空间的符号），与模块路径无关；`tests/test_rag/test_query_embedding_cache.py`
    补丁类方法，导入的类对象相同——两个现有打桩点都不受影响。
 5. **壳也是护栏对象**：E1 的规则用「禁止清单 + 登记清单」表达，壳文件本身不触发违规；
    新代码若从壳 import，行为上仍可用，但代码评审与 E3 的 grep 会暴露。
@@ -326,7 +324,7 @@ grep -rn "<旧路径>" src tests scripts evals   # 只允许命中壳文件
 | R5 | 文档/注释陈旧路径 | DOCKER/ARCHITECTURE/BOUNDARY_MAP/schema 注释 | E2 清单逐条改；不改不影响运行，但会误导下一个读者 |
 | R6 | Chroma 客户端模式变化 | `_vectorstore_base` 的 http 探活 / PersistentClient 分支 | 纯文件移动，逻辑零改动；D 批后跑一次 `verify_agent_chain`（检索工具真实调用）+ 一次 ingest dry-run |
 | R7 | 测试直接 import 私有名 | 无（已核实） | 若新增，按 R4 处理 |
-| R8 | 陈旧 gate 声明 | `llm_calls.py:398` 的「gate ⑨g」并不存在 | A 批补 `tests/test_grading_salvage.py` 作为真实覆盖 |
+| R8 | 陈旧 gate 声明 | `llm_calls.py:398` 的「gate ⑨g」并不存在 | A 批补 `tests/test_agents/test_grading_salvage.py` 作为真实覆盖 |
 
 ---
 

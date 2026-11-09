@@ -30,6 +30,7 @@ def _patch_tool_choice_safe(model: Any) -> Any:
     original = model.bind_tools
 
     def bind_tools(tools: Any, *, tool_choice: Any = None, **kwargs: Any) -> Any:
+        """把强制档位（any / required / dict）降为 auto，再转发给原方法。"""
         if tool_choice in ("any", "required") or isinstance(tool_choice, dict):
             tool_choice = "auto"
         return original(tools, tool_choice=tool_choice, **kwargs)

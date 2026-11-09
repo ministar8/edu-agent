@@ -138,6 +138,28 @@ FIELDS: list[tuple[str, str, str, str]] = [
     ("knowledge_points", "str", "知识点名列表(JSON 字符串，由细到粗)", "knowledge_tagger"),
     ("difficulty", "float", "推断难度 1.0/1.3/1.6/2.0", "knowledge_tagger"),
     ("difficulty_source", "str", "难度来源标记: auto", "knowledge_tagger"),
+    # ── 检索过滤字段（ingest_layers 写入，召回侧按此过滤） ──
+    # ★ 这三个此前不在本规范里，但召回侧的 eligibility_where 正是按 doc_role /
+    #   kb_depth 做 $ne 过滤；规范漏掉它们会让新写的入库层漏字段，过滤静默落空。
+    ("kb_depth", "str", "知识层: basic/advanced/exams/code", "ingest_layers"),
+    (
+        "doc_role",
+        "str",
+        "文档角色: textbook/method/exam_item/exam_answer/exam_paper/code",
+        "ingest_layers",
+    ),
+    ("subject", "str", "学科代码（四科之一，与 SUBJECT_LABELS 的键一致）", "ingest_layers"),
+    # ── 入库层附加字段（ingest_layers 写入） ──
+    # 其中 section_id / heading 是**扁平名**，与 section.id / section.title 双写
+    # （见模块开头「双写」一节）；其余为 advanced / basic 层解析出的文档与知识点信息。
+    ("document_id", "str", "文档级唯一标识", "ingest_layers"),
+    ("source", "str", "相对路径（扁平名，与 source_path 双写）", "ingest_layers"),
+    ("section_id", "str", "section 标识（扁平名，与 section.id 双写）", "ingest_layers"),
+    ("heading", "str", "当前 section 标题（扁平名，与 section.title 双写）", "ingest_layers"),
+    ("primary_kp", "str", "section 的主知识点 id", "ingest_layers"),
+    ("domain_kp", "str", "领域知识点（文档级）", "ingest_layers"),
+    ("topic_tags", "str", "主题标签列表(JSON 字符串)", "ingest_layers"),
+    ("scope", "str", "section 覆盖范围（advanced 层解析结果）", "ingest_layers"),
     # ── recall.* — 检索评分（运行时，不入库） ──
     ("recall_score", "float", "召回评分", "retriever"),
     ("recall_routes", "str", "召回路径", "retriever"),

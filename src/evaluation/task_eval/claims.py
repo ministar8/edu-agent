@@ -1,4 +1,4 @@
-"""主张状态推导（EVIDENCE_CHAIN.md §1.1）。状态是算出来的，不是写出来的。"""
+"""主张状态推导。状态是算出来的，不是写出来的。"""
 
 from __future__ import annotations
 

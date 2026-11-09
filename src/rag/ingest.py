@@ -107,7 +107,9 @@ def _ingest_one_file(
     return len(chunks), len(ids)
 
 
-def _await_category_ready(vsm: VectorStoreManager, category: str, total_chunks: int) -> tuple[int, bool]:
+def _await_category_ready(
+    vsm: VectorStoreManager, category: str, total_chunks: int
+) -> tuple[int, bool]:
     """就绪屏障：等 HNSW 落盘。返回 (重试次数, 是否仍不可查询)。
 
     调用方（`ingest_all`）紧接着会跑检索 smoke；不等就可能 smoke 全落空，

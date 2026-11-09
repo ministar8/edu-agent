@@ -121,7 +121,9 @@ def _write_agent_fields(record: CaseRecord, case: TaskCase, agent_out: dict[str,
     )
 
 
-async def _run_probe(case: TaskCase, *, k: int, use_rerank: bool) -> tuple[RetrievalProbe, str, list[str]]:
+async def _run_probe(
+    case: TaskCase, *, k: int, use_rerank: bool
+) -> tuple[RetrievalProbe, str, list[str]]:
     """B7：reset → 跑检索探针 → 读回路由失败并归状态（只升不降）。"""
     from infra.vectorstore import get_vector_store_manager
 
@@ -188,7 +190,9 @@ def _write_retrieval_fields(
     ]
 
 
-def _write_retrieval_metrics(record: CaseRecord, case: TaskCase, top: list[RetrievedItem], k: int) -> None:
+def _write_retrieval_metrics(
+    record: CaseRecord, case: TaskCase, top: list[RetrievedItem], k: int
+) -> None:
     """落盘检索侧指标（kp / category / exam）。
 
     ★ 2026-10-06 修：**检索到的 chunk 没有任何 KP 元数据时，`kp_hit` 记 N/A 而非 False** ——

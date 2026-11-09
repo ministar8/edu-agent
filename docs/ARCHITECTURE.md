@@ -2,7 +2,7 @@
 
 > 408 考研智能教学辅导系统 · 多 Agent + RAG
 > 本文用途：**把系统讲清楚**。每一节都可以独立作为答辩/论文的一小节。
-> 数字均为实测（`src/` 约 230 个 .py 文件，行数随拆分/合并持续变动，此处不列具体行数）。
+> 数字均为实测快照（**2026-11-09**）：`src/` 共 **234** 个 `.py` 文件、**38,399** 行（物理行）；行数随拆分/合并持续变动，引用前请以实测为准。
 
 ---
 
@@ -15,8 +15,8 @@
 
 | 主线 | 内容 | 代码位置 | 规模 |
 |---|---|---|---|
-| **A. 检索增强（论文核心）** | 8 阶段检索链：把知识库文档变成**可溯源、可评测**的证据 | `src/rag/` | 12,228 行 |
-| **B. 多 Agent 编排** | 1 个 supervisor + 3 个专家，按意图分派并闭环 | `src/agents/` | 1,259 行 |
+| **A. 检索增强（论文核心）** | 6 步主路径 / 9 阶段检索编排：把知识库文档变成**可溯源、可评测**的证据 | `src/rag/` | 12,872 行 |
+| **B. 多 Agent 编排** | 1 个 supervisor + 3 个专家，按意图分派并闭环 | `src/agents/` | 1,784 行 |
 
 **为什么这两条都要有**：单纯 RAG 只能「查了再答」，无法处理「给我出 5 道题」「帮我改这道题」这类
 **有副作用的请求**；单纯多 Agent 没有可靠的知识底座，会退化成「让大模型凭记忆讲 408」。
@@ -34,9 +34,10 @@
                              │ HTTP / SSE
 ┌────────────────────────────▼─────────────────────────────────────┐
 │  服务层  src/service/                                             │
-│    service.py  FastAPI 应用 + 路由 + SSE 流式编排                  │
-│    auth.py     JWT 认证（注册/登录/登出）                          │
-│    health.py   健康检查    metrics.py  指标    errors.py  错误码   │
+│    service.py 应用装配（lifespan / 中间件 / 错误契约）            │
+│    routes.py  业务路由      stream.py  SSE 生成器                 │
+│    guard.py   编排 + 守卫    auth.py    JWT 认证                  │
+│    health.py  探活   metrics.py 指标   errors.py 错误码           │
 └────────────────────────────┬─────────────────────────────────────┘
                              │ 图调用（ainvoke / astream）
 ┌────────────────────────────▼─────────────────────────────────────┐
@@ -49,7 +50,7 @@
                              │ 工具调用
 ┌────────────────────────────▼─────────────────────────────────────┐
 │  检索层  src/rag/  ★ 论文核心                                      │
-│    8 阶段检索链 → 融合成 FusedEvidence（带来源、分数、验证结论）     │
+│    6 步主路径 / 9 阶段检索编排 → 融合成 FusedEvidence（带来源、分数、验证结论）     │
 │    vectorstore / bm25 / reranker / fusion / verifier / semantic_cache│
 └────────────────────────────┬─────────────────────────────────────┘
                              │
@@ -121,7 +122,13 @@ LangGraph 的 `add_messages` reducer 对**同 ID** 消息做替换。若每轮�
 
 ---
 
-## 4. 论文核心：8 阶段检索链
+## 4. 论文核心：6 步主路径 / 9 阶段检索编排
+
+**两层口径**（同一链路的不同粒度，不是两套实现）：
+
+- **对外 / 论文：6 步主路径** —— 查询理解 → 多路召回 → 融合 → 过滤重排 → 出包 → 缓存验证。
+- **代码：9 个编排阶段** —— `classify → plan → decompose → recall → dedup → rerank → hyde → expand → finalize`；
+  其中前 **8 个**通过 `_emit_stage` 上报 SSE，`finalize` 是收尾阶段，不单独发事件。
 
 入口（**产品与测量分开**）：
 
@@ -145,9 +152,11 @@ fused, verification = await aretrieve_evidence_raw(query=..., k=...)
 | 6 | `rerank` | `_stage_rerank` | 交叉编码器重排（TEI，`use_rerank=True` 时） |
 | 7 | `hyde` | `_stage_hyde` | HyDE：用假设性答案补召回 |
 | 8 | `expand` | `_stage_expand_windows` | 窗口扩展：补回被切碎的上下文 |
+| 9 | （不上报 SSE） | `_finalize_retrieval`（`_orchestrator.py`） | 收尾：给证据打溯源标记，写出检索摘要指标 |
 
 阶段顺序在 `retrieval/pipeline/_orchestrator.aretrieve_documents()` 内由 `_emit_stage(...)`
-显式标注（可被 SSE 实时上报，`StageSink`），所以前端能看到「正在重排」这类中间状态。
+显式标注；前 8 个阶段可被 SSE 实时上报（`StageSink`），所以前端能看到「正在重排」这类中间状态。
+第 9 阶段 `finalize` 只在编排内部收尾，**不产生 SSE 事件**。
 > 注：classify/plan/decompose 由 pipeline 独占；门面只负责缓存、指标与证据组装。
 
 ### 4.1 输出：`FusedEvidence`
@@ -168,7 +177,7 @@ fused, verification = await aretrieve_evidence_raw(query=..., k=...)
   `_internals` 常量/策略/结构）。
 - **门面**：只做缓存、指标与证据组装；classify/plan/decompose 由 pipeline 独占。
 
-阶段函数仍与编排同处 `pipeline/` 包内（`_stages.py` 约 530 行），但已按职责拆成
+阶段函数仍与编排同处 `pipeline/` 包内（`_stages.py` 约 540 行），但已按职责拆成
 `_orchestrator` / `_stages` / `_helpers` / `_internals` 四个文件；文件数与职责边界
 见 `docs/RAG_BOUNDARY_MAP.md` 的债务台账（T3）。
 
@@ -180,16 +189,16 @@ fused, verification = await aretrieve_evidence_raw(query=..., k=...)
 knowledge/*.md (41 篇)
    │
    ▼  rag/chunking/loader.py        解析（含 PDF 支持）
-   ▼  rag/chunking/cleaner.py       清洗
+   ▼  rag/chunking/cleaner/         清洗
    ▼  rag/chunking/enhancer.py      增强
    ▼  rag/knowledge_tagger.py  打标（学科类目）
-   ▼  rag/chunking/splitter.py      切分（1,214 行 —— 含语义分段）
+   ▼  rag/chunking/splitter/        切分（包，约 1,330 行 —— 含语义分段）
    ▼  rag/ingest.py        入库 → chroma_db/
 ```
 
 **为什么这条链要单独说**：它是「检索质量」的上游。切分粒度、清洗规则的变化会直接改变
-检索指标，**但这条链不计入覆盖率门槛** —— 排除的依据是「评测门禁端到端跑了真实入库链路」，
-由 `TestBuildIndexUsesRealPipeline` 守着（**改成旁路那条测试会红，不要删**）。
+检索指标；这条链**没有独立的覆盖率门槛**，相关清洗/去重/补全逻辑由
+`tests/test_document_processing/` 覆盖，端到端入库变更仍建议手动跑 `rag.ingest` + 检索门禁。
 
 ---
 
@@ -205,7 +214,7 @@ knowledge/*.md (41 篇)
 | **RAGAS** | `ragas_eval.py` | 端到端答案质量：faithfulness / context_precision / context_recall / answer_relevancy | 依赖 judge LLM，有成本与随机性 |
 
 **为什么要两套**：门禁是**回归防护**（改检索链不许退化），RAGAS 是**效果陈述**（给论文写数字）。
-门禁跑得快、确定性高，适合 CI；RAGAS 慢且要外部服务，适合手动跑。
+门禁跑得快、确定性高，适合本地反复跑；RAGAS 慢且要外部服务，按需手动跑。
 
 ### 6.2 评测口径的三个「坑」（已处理）
 
@@ -282,20 +291,21 @@ PYTHONPATH=src GATE_USE_REAL_EMBEDDING=1 uv run python -m evaluation.gates.retri
 
 ---
 
-## 7. 工程门禁（保留的「够用」部分）
+## 7. 工程检查（本地手动）
 
-| 门禁 | 命令 | 作用 |
+| 检查项 | 命令 | 作用 |
 |---|---|---|
 | 类型检查 | `pyrefly check` | **必须 0 错误**；可选依赖导入标 `# type: ignore[import-not-found]` |
 | 静态检查 | `ruff check src/` | 含 `S110`（拦静默吞异常）、`C90`（圈复杂度 ≤25） |
 | 格式 | `ruff format --check src/` | ★ **与 check 是两条命令，必须分别跑** |
+| 单元测试 | `uv run pytest -q` | **379 例全部通过**；纯本地 I/O，无网络无密钥 |
 | 检索回归 | `evaluation.gates.retrieval_gate` | **九项指标**比基线，容差 0.02；按 `(embedding, rerank)` 组合分路由，各一份基线 |
 
-> ★ **命令范围**：本工作区不含 `tests/`，有效范围是 `src/`（带 `tests/` 会报 `E902`，
-> **不是代码问题**）。结构规模棘轮与覆盖率门槛**已随测试套件移出**，本工作区无自动门禁。
+> ★ **本仓无 CI**：CI 与 pre-commit 已于 **2026-11-06**（`ed6bf3b`）移除，上表检查全部**本地手动执行**。
+> 当前 `tests/` 共 **379** 例；结构规模棘轮与覆盖率门槛**未恢复**，没有自动门禁兜底。
 
-**圈复杂度棘轮的设计意图**：门禁的目的是**阻止新增债务**，不是逼人还清旧债。
-所以复杂度阈值设成「当前最复杂函数的复杂度」，开启时命中 0 处 —— 新代码一超标就被拦，既有代码一处不动。
+**圈复杂度棘轮的设计意图**：这项检查的目的是**阻止新增债务**，不是逼人还清旧债。
+所以 `ruff` 的 `C90` 阈值设成「当前最复杂函数的复杂度」（25），开启时命中 0 处 —— 新代码一超标就被拦，既有代码一处不动。
 
 ★ **改检索链必须重跑门禁**，且**先确认改动落在门禁覆盖范围内** —— 门禁通过 ≠ 改动安全。
 
@@ -322,24 +332,28 @@ PYTHONPATH=src GATE_USE_REAL_EMBEDDING=1 uv run python -m evaluation.gates.retri
 
 ## 9. 模块归属与规模
 
-按「对论文的价值」三分：
+按「对论文的价值」分类：
 
 | 归属 | 模块 | 行数 | 占比 |
 |---|---|---|---|
-| **论文主体** | `rag` + `agents` + `prompts` + `schema` | 15,180 | 46.2% |
-| **产品外壳** | `service` + `memory` + `core` + `db` | 3,598 | 10.9% |
-| **数据处理工具** | `document_processing` | 2,823 | 8.6% |
-| **评测设施** | `evaluation` | 11,256 | 34.2% |
+| **论文主体** | `rag` + `agents` + `prompts` + `schema` | 16,851 | 43.8% |
+| **产品外壳** | `service` + `memory` + `core` + `db` | 4,601 | 12.0% |
+| **基础设施** | `infra` | 1,995 | 5.2% |
+| **数据处理工具** | `document_processing` | 3,013 | 7.8% |
+| **评测设施** | `evaluation` | 12,015 | 31.2% |
 | 顶层入口 | `src/run_service.py` | 30 | 0.1% |
-| | **合计** | **约 3.3 万** | 100% |
+| | **合计** | **38,505（约 3.85 万）** | 100% |
+
+> 快照日期 **2026-11-09**；`src/` 共 **241** 个 `.py` 文件。行数口径为**物理行**（含空行与注释，等价 `wc -l`）。
 
 > `src/document_processing/`（原 `src/tools/`）被 `rag/chunking/cleaner` 依赖（经 `clean_documents`），
 > 与运行时 `src/agents/runtime/tools.py` 同名易混，故改名消歧。
 > **不能单独归档** —— 删它会让门禁与入库链一起崩。
 
-**已移出的工程化设施**：测试套件 / CI（`.github/`）/ codecov / 诊断脚本 / SDK。
-★ 原归档目录在本机已不存在，上述内容**不可取回**。
-归档前固化的论文素材（快照，不可复跑）：**1,688 测试用例 / 覆盖率 75.2% / 8,982 语句**。
+**已移除的工程化设施**：CI（`.github/`）/ pre-commit / codecov / 诊断脚本 / SDK
+（2026-11-06 `ed6bf3b` 显式移除；配置仍可在 git 历史中查到，但当前仓库不再维护）。
+★ 测试套件**仍在** `tests/`（379 例，`uv run pytest -q` 全通过）；**覆盖率门槛未恢复**。
+归档前固化的论文素材（历史快照，不可复跑）：**1,688 测试用例 / 覆盖率 75.2% / 8,982 语句**。
 
 ---
 
@@ -349,8 +363,8 @@ PYTHONPATH=src GATE_USE_REAL_EMBEDDING=1 uv run python -m evaluation.gates.retri
 
 1. **检索门禁的类目指标已饱和**（`category_hit_at_k = 1.0000`，40/40）。
    它能防回归，但**证明不了语义质量** —— 后者要靠 RAGAS 与真实 embedding 路由。
-2. **检索阶段已拆分为 `retrieval/pipeline/` 子包**（`_orchestrator.py` 编排 + `_stages.py` 阶段 + `_helpers.py` 辅助 + `_internals.py` 常量，约 1,500 行），可读性已可接受；
-   `retriever.py` 收敛为门面（465 行）。
+2. **检索阶段已拆分为 `retrieval/pipeline/` 子包**（`_orchestrator.py` 编排 + `_stages.py` 阶段 + `_helpers.py` 辅助 + `_internals.py` 常量，约 1,540 行），可读性已可接受；
+   `retriever.py` 收敛为门面（344 行）。
 3. **`verifier.py` 的 LLM 校验层实际未启用**（`use_llm_verify` 全为 False）。
    「有代码 ≠ 在用」，判据只能是调用链。
 4. **~~`rerank_used` 语义不准~~ —— ✅ 已修（2026-09-24）**。
@@ -471,16 +485,17 @@ PYTHONPATH=src GATE_USE_REAL_EMBEDDING=1 uv run python -m evaluation.gates.retri
 6. **阈值在 import 期固化**（`retriever.py` 里 `SCORE_THRESHOLD = settings.XXX`），
    改 `.env` 后**必须重启服务**才生效。反例：`RERANK_ENABLED` 是**调用期**读取，
    所以命令行临时覆盖是有效的 —— **两类字段必须区分对待**。
-7. **测试套件已移出工作区**，本工作区无法跑全量测试；覆盖率数字是归档前固化的快照
-   （1,688 用例 / 75.2% / 8,982 语句）。
-   ★ 因此**结构规模棘轮与覆盖率门禁在本工作区跑不了** —— 改动 `src/` 时要靠人工判断
+7. **测试与门禁现状**：测试套件仍在 `tests/`，`uv run pytest -q` 为 **379 passed**；
+   CI 与 pre-commit 已移除（2026-11-06 `ed6bf3b`），**覆盖率门槛未恢复**。
+   归档前的覆盖率数字（1,688 用例 / 75.2% / 8,982 语句）只是历史快照，不可复跑。
+   ★ **结构规模棘轮与覆盖率门禁当前不存在** —— 改动 `src/` 时要靠人工判断
    是否会让某个文件/函数变长。
 
 ---
 
 ## 附：一句话讲完
 
-> 这是一个把「**8 阶段检索链**」作为论文核心、用「**多 Agent 编排**」组织教学闭环的系统；
+> 这是一个把「**6 步主路径 / 9 阶段检索编排**」作为论文核心、用「**多 Agent 编排**」组织教学闭环的系统；
 > 检索链的输出是**带来源与验证结论的证据对象**而非裸文本，因此它既能被服务层消费，
 > 也能被独立的评测设施（检索门禁 + RAGAS）度量 —— **评测与线上共用同一个检索入口**，
 > 这是整套实验结论可信的前提。

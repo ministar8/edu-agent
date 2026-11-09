@@ -204,7 +204,10 @@ def test_stage_one_end_to_end() -> None:
         # doc1：段1 为互异汉字正文（共48内容字符，最高字频 2/48 ≈ 4.2%），
         #       段2 为 10 个互异乱码字符（各占 1/48 ≈ 2.1%）
         #       最高字频 4.2% ≤ 5%，不触发 word-freq 清理；隔离结果保留，不被覆写。
-        doc("美好时光总在闲暇中度过每年富有诗意的人生风景如画。热爱学习让知识积累产生成就感。\n\n★☆◆◇■□▲△●", "mixed.garb"),
+        doc(
+            "美好时光总在闲暇中度过每年富有诗意的人生风景如画。热爱学习让知识积累产生成就感。\n\n★☆◆◇■□▲△●",
+            "mixed.garb",
+        ),
         doc("★" * 30, "garbage.sym"),
     ]
     processed, records = detect_content_anomalies(docs)

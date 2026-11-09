@@ -53,8 +53,7 @@ def build_grade_messages(
     return GRADE_PROMPT.format_messages(
         stem=_clean_text(stem, field="题干", required=True),
         standard_answer=(
-            _clean_text(standard_answer, field="标准答案", required=False)
-            or NO_STANDARD_ANSWER
+            _clean_text(standard_answer, field="标准答案", required=False) or NO_STANDARD_ANSWER
         ),
         user_answer=_clean_text(user_answer, field="学生答案", required=True),
     )

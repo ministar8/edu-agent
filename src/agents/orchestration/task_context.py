@@ -31,6 +31,11 @@ _VALID = {"learn", "method", "practice", "grade", "explain", "verify"}
 
 
 def set_context_mode(mode: str | None) -> None:
+    """写入本轮检索策略 mode；非法值忽略（沿用上一轮）。
+
+    必须在 ``run_supervisor`` 里、紧挨 ``inner_supervisor.ainvoke`` 之前调用 ——
+    ContextVar 不跨节点传播，写在 ``prepare_task`` 里后续节点看不到。
+    """
     if mode in _VALID:
         _CONTEXT_VAR.set(mode)
 

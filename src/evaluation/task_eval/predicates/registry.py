@@ -1,4 +1,4 @@
-"""判据注册表：每个指标只允许一处定义（EVIDENCE_CHAIN.md §1.6）。
+"""判据注册表：每个指标只允许一处定义。
 
 ★ registry **不提供** `composite_name()` 之类的「复合指标叫什么」查询：复合名由调用方
   按任务自己传（`report.py` 里就是 `common.composite(...)`），多一个查询函数就多一处

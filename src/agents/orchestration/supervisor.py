@@ -34,9 +34,10 @@ from langgraph.types import Command
 from langgraph_supervisor import create_supervisor
 
 from agents.orchestration.state import SupervisorState
+from agents.runtime.runtime_model import make_config_aware_model
 from agents.runtime.temperature import TEMPERATURE_SUPERVISOR
 from agents.specialists import grading_agent, knowledge_agent, question_agent
-from core import get_model, settings
+from core import settings
 from prompts.templates import SUPERVISOR_PROMPT_TEMPLATE as SUPERVISOR_PROMPT
 
 _SPECIALISTS = (knowledge_agent, question_agent, grading_agent)
@@ -157,7 +158,9 @@ def _specialist_names(specialists: tuple) -> frozenset[str]:
     return frozenset(names)
 
 
-def _assert_hook_covers_specialists(hook: Callable[[dict], dict | Command], specialists: tuple) -> None:
+def _assert_hook_covers_specialists(
+    hook: Callable[[dict], dict | Command], specialists: tuple
+) -> None:
     """装配期校验：hook 白名单必须与真实挂载的专家集合严格一致。
 
     ``forward_after_agent`` 用 name 字符串匹配，若白名单与 ``_SPECIALISTS`` 脱节
@@ -178,7 +181,9 @@ _assert_hook_covers_specialists(forward_after_agent, _SPECIALISTS)
 
 workflow = create_supervisor(
     list(_SPECIALISTS),
-    model=get_model(settings.DEFAULT_MODEL, temperature=TEMPERATURE_SUPERVISOR),
+    # 用代理而非 get_model：create_supervisor 不接受 middleware，supervisor 的
+    # 寒暄直答无法经 RuntimeModelMiddleware 覆盖，只能靠模型自身按 config 委派。
+    model=make_config_aware_model(settings.DEFAULT_MODEL, temperature=TEMPERATURE_SUPERVISOR),
     prompt=SUPERVISOR_PROMPT,
     # 内层 State 独立定义：必须继承 prebuilt AgentState（含 remaining_steps），
     # 否则 create_react_agent 在构造期直接 ValueError。

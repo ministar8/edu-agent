@@ -93,7 +93,9 @@ def test_langchain_to_chat_message_tool() -> None:
 
 
 def test_messages_from_checkpoint_channel_values() -> None:
-    checkpoint = {"channel_values": {"messages": [HumanMessage(content="a"), AIMessage(content="b")]}}
+    checkpoint = {
+        "channel_values": {"messages": [HumanMessage(content="a"), AIMessage(content="b")]}
+    }
     msgs = messages_from_checkpoint(checkpoint)
     assert [m.content for m in msgs] == ["a", "b"]
 

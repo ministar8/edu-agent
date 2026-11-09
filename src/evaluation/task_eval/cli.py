@@ -88,7 +88,9 @@ def _emit_results(all_records: list[dict], out: str) -> None:
 async def _run(args: argparse.Namespace) -> int:
     cases = load_demo(args.task, limit=args.limit, demo_dir=getattr(args, "demo_dir", None))
     if not cases:
-        logger.error("没有加载到 case —— 默认目录 evals/datasets/demo/ 需自行提供，可用 --demo-dir 指定")
+        logger.error(
+            "没有加载到 case —— 默认目录 evals/datasets/demo/ 需自行提供，可用 --demo-dir 指定"
+        )
         return 2
     logger.info("加载 %d 条 case（tasks=%s, limit=%s）", len(cases), args.task or "all", args.limit)
 

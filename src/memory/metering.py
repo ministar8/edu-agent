@@ -13,12 +13,18 @@ logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class MemoryMeter:
+    """一次记忆写入的计量快照（粗估，用于观测而非计费）。"""
+
     label: str
     chars: int
     approx_tokens: int
 
 
 def approx_tokens(text: str) -> int:
+    """粗估 token 数：CJK 按 1 字 1 token，其余按 4 字符 1 token。
+
+    刻意不绑具体 tokenizer —— 本函数只用于观测与排序，不参与计费。
+    """
     if not text:
         return 0
     # 粗估：CJK 与非 CJK 分开
@@ -28,6 +34,7 @@ def approx_tokens(text: str) -> int:
 
 
 def meter_text(label: str, *parts: str) -> MemoryMeter:
+    """把多段文本拼起来计量，返回快照（空文本不产生日志）。"""
     joined = "".join(p or "" for p in parts)
     m = MemoryMeter(label=label, chars=len(joined), approx_tokens=approx_tokens(joined))
     if m.chars:

@@ -1,3 +1,19 @@
+"""TEI / OpenAI 兼容协议的 Embedding 客户端。
+
+三件事都在这个模块里：
+
+1. **分批与截断**：``EMBEDDING_BATCH_SIZE`` 控制单批条数（本地 TEI 与远程 API 上限不同），
+   超长文本先截断再送，避免 413 / 400。
+2. **query 缓存**：同一条用户查询会被多条检索路由各 embed 一次，按
+   ``(base, model, text)`` 缓存；**只缓存 query 不缓存 document** —— 后者基本唯一，
+   缓存无收益且占内存。
+3. **距离→相似度换算**：``similarity_from_distance`` 是唯一换算点，未登记的 space
+   直接抛错 —— 猜错方向会得到「数值合法但方向反了」的分数。
+
+``USE_FAKE_EMBEDDING=true`` 时返回本地确定性哈希实现：只保留词汇重叠信号、
+没有语义泛化能力，**仅用于测试与 CI，严禁用于生产**。
+"""
+
 from __future__ import annotations
 
 import asyncio
@@ -28,11 +44,20 @@ __all__ = [
     "similarity_from_distance",
 ]
 
-# 单批请求数量（本地 TEI / 远程 API 均适用）
-# 64 在部分 TEI 部署上会触发 413 Payload Too Large，降到 16 提高兼容性
-BATCH_SIZE = 16
+# 单批请求数量：由 settings.EMBEDDING_BATCH_SIZE 决定（本地 TEI / 远程 API 上限不同）
+# 64 在部分 TEI 部署上会触发 413 Payload Too Large，默认 16 提高兼容性；
+# 阿里云 text-embedding-v4 硬上限 10（超限 400），部署时按服务商调低。
 # 单条文本最大字符数（bge-m3 8192 tokens，中文约 1-2 token/字，保守取 3000）
 MAX_TEXT_LENGTH = 3000
+
+
+def _batch_size() -> int:
+    """单批条数。取不到/非法时回落到 16，保证分批逻辑不会因配置为空而卡死。"""
+    try:
+        return max(1, int(settings.EMBEDDING_BATCH_SIZE))
+    except (TypeError, ValueError):
+        return 16
+
 
 # ★ §1.5 R4：距离→相似度的**唯一**换算点。未列出的 space 一律抛错，不静默回退成 cosine。
 SUPPORTED_SPACES: frozenset[str] = frozenset({"cosine", "l2", "ip"})
@@ -297,12 +322,13 @@ class OpenAICompatibleEmbeddings(BaseModel, Embeddings):
         return results
 
     def embed_documents(self, texts: list[str]) -> list[list[float]]:
-        """分批 Embedding，每批 BATCH_SIZE 条（同步，并发请求）"""
+        """分批 Embedding，每批 settings.EMBEDDING_BATCH_SIZE 条（同步，并发请求）"""
         if not texts:
             return []
 
         start = time.perf_counter()
-        batches = [texts[i : i + BATCH_SIZE] for i in range(0, len(texts), BATCH_SIZE)]
+        size = _batch_size()
+        batches = [texts[i : i + size] for i in range(0, len(texts), size)]
 
         if len(batches) <= 1:
             all_embeddings = self._embed_batch(texts)
@@ -334,12 +360,13 @@ class OpenAICompatibleEmbeddings(BaseModel, Embeddings):
         return all_embeddings
 
     async def aembed_documents(self, texts: list[str]) -> list[list[float]]:
-        """分批 Embedding，每批 BATCH_SIZE 条（异步，并发请求）"""
+        """分批 Embedding，每批 settings.EMBEDDING_BATCH_SIZE 条（异步，并发请求）"""
         if not texts:
             return []
 
         start = time.perf_counter()
-        batches = [texts[i : i + BATCH_SIZE] for i in range(0, len(texts), BATCH_SIZE)]
+        size = _batch_size()
+        batches = [texts[i : i + size] for i in range(0, len(texts), size)]
 
         async with httpx.AsyncClient(
             timeout=_embedding_timeout(), limits=_embedding_limits()

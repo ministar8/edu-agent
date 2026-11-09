@@ -40,27 +40,30 @@
 
   root.dataset.theme = preferred();
 
-  function bindToggle() {
-    var btn = document.getElementById("theme-toggle");
-    if (!btn) return;
-    var sync = function () {
-      var dark = root.dataset.theme === "dark";
-      btn.textContent = dark ? "浅色" : "深色";
-      btn.title = dark ? "切换到浅色模式" : "切换到深色模式";
-      btn.setAttribute("aria-label", btn.title);
-    };
-    sync();
-    btn.onclick = function () {
+  function sync(btn) {
+    var dark = root.dataset.theme === "dark";
+    btn.textContent = dark ? "浅色" : "深色";
+    btn.title = dark ? "切换到浅色模式" : "切换到深色模式";
+    btn.setAttribute("aria-label", btn.title);
+  }
+
+  function bindToggle(btn) {
+    sync(btn);
+    btn.addEventListener("click", function () {
       var next = root.dataset.theme === "dark" ? "light" : "dark";
       root.dataset.theme = next;
       save(next);
-      sync();
-    };
+      document.querySelectorAll(".theme-toggle").forEach(function (b) { sync(b); });
+    });
+  }
+
+  function bindAll() {
+    document.querySelectorAll(".theme-toggle").forEach(bindToggle);
   }
 
   if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", bindToggle);
+    document.addEventListener("DOMContentLoaded", bindAll);
   } else {
-    bindToggle();
+    bindAll();
   }
 })();

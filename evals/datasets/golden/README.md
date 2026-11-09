@@ -20,7 +20,7 @@
   `chapter_of_source`（文件名 stem + `_CHAPTER_ALIASES` → 中文章名），**不是** KP 树节点名。
 - `reference`：参考答案要点，供 context_recall / faithfulness 类指标用，不出现在检索门禁判定里。
 
-## 2026-10-14 修订（★ 动过门禁输入，登记见 EXPERIMENTS.md §20.7.4）
+## 2026-10-14 修订（★ 动过门禁输入，原登记于已归档的 `EXPERIMENTS.md` §20.7.4）
 
 | 修订 | 处数 | 原因 |
 |---|---|---|
@@ -33,6 +33,6 @@
 ## 修改纪律
 
 改本目录任一文件 = 动门禁输入 ⇒ ① 跑 `python -m evaluation.gates.retrieval_gate` 看 diff；
-② 指标变化必须 `--update-baseline` 重录并在 EXPERIMENTS.md 登记（禁止静默重录）；
+② 指标变化必须 `--update-baseline` 重录并在实验归档中登记（禁止静默重录）；
 ③ KP 标注改前先过 hittability 审计：标注值必须能在该科知识库文件名派生的章标签里查到
 （2026-10-14 的 4 处就是这么发现的）。

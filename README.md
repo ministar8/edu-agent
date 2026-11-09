@@ -12,8 +12,12 @@
                     ├─ question_agent    出题（结构化真源 + 对话修饰）
                     └─ grading_agent     批改（结构化打分 + 对话修饰）
 
-RAG 检索管线: 查询归一 → 分类 → 多路召回(语义 + BM25 + 元数据 + 同义词)
-              → RRF 融合 → Reranker → HyDE → 语义缓存
+RAG 检索主路径（6 步）:
+  ① 查询理解（归一/分类/策略/分解）
+  ② 多路召回（语义 + BM25 + 元数据 + 同义词）
+  ③ RRF 加权融合
+  ④ 去重/阈值 → Reranker → HyDE → 窗口扩展
+  ⑤ 出包（finalize + release） ⑥ 语义缓存/验证
 ```
 
 **存储**：ChromaDB（向量 + 语义缓存）｜SQLite 运行库在 `data/sqlite/`：用户 `edu_agent.db`、会话 `checkpoints.db`、长期记忆 `store.db`
@@ -32,7 +36,7 @@ RAG 检索管线: 查询归一 → 分类 → 多路召回(语义 + BM25 + 元�
 | 评测 | ① **`task_eval`**（论文效果章 · 5 任务 × demo case）② RAGAS Layer-1（faithfulness / context_precision / context_recall / answer_relevancy）③ 检索质量门禁（`retrieval_gate` / `probe_gate`） |
 | LLM | DashScope / DeepSeek（OpenAI 兼容接口） |
 | 依赖管理 | uv + pyproject.toml |
-| 质量 | ruff + pyrefly + pre-commit（提交前钩子）+ 检索质量门禁（按路由比基线） |
+| 质量 | ruff + pyrefly + 检索质量门禁（按路由比基线；本地手动执行） |
 
 ## 项目结构
 
@@ -60,8 +64,8 @@ edu-agent/
 ├── knowledge/            # 408 知识库（四科讲义 + 题库 + 学习路线）
 ├── docker/               # Dockerfile.service
 ├── scripts/              # 运维/诊断/实验脚本，按域分子包（ops · mem · gates · exp · lib · ingest · datasets）
-├── tests/                # 单测（306 例，1 跳过：memory 205 + document_processing 101；CI 的 lint job 会跑 pytest）
-└── docs/                 # 工程文档（ARCHITECTURE / RETRIEVAL_PLAN / RETRIEVAL_ROADMAP / DOCKER 等）
+├── tests/                # 单测（379 例：memory 94 + document_processing 101 + 其他 184；本地手动跑 pytest）
+└── docs/                 # 工程文档（ARCHITECTURE / ARCHITECTURE_RETRIEVAL / KB_MASTER_DESIGN / DOCKER 等）
 ```
 
 ### 评测与门禁入口
@@ -173,22 +177,15 @@ PYTHONPATH=src uv run python -m evaluation.ragas.cli --dataset evals/datasets/go
 uv run ruff check src/ tests/  # Lint
 uv run ruff format src/ tests/ # 格式化
 uv run pyrefly check           # 类型检查（须 0 错误）
-uv run pytest -q               # 单测（遥测采样口径；纯本地 I/O，无网络无密钥）
-pre-commit install             # 安装 git 钩子（一次性；此后每次 commit 自动跑）
+uv run pytest -q               # 单测（379 例；纯本地 I/O，无网络无密钥）
 ```
 
-钩子包含：YAML 校验、文件尾换行、行尾空白、ruff（`--fix`）、ruff-format、pyrefly。
-`evals/` 为门禁基线输入，已豁免空白类改写。
-
-> 说明：**测试套件于 2026-10-14 恢复**（`tests/`，目前仅覆盖**遥测采样口径**，19 例——采样三条性质、
-> 报表两份计数、`core.settings` 导出旋钮）；**代码覆盖率仍未恢复**（其余移出内容原归档于
-> `../edu-agent-engineering-archive/`，该目录**在本机已不存在**，2026-10-03 核实、2026-10-14 复核仍无，
-> 无本地副本可取回）。lint/类型的有效检查范围是 `src/` 与 `tests/`。
-> ★ **有 CI**：`.github/workflows/ci.yml` 两个 job —— lint/类型/单测（ruff check + format --check + pyrefly + pytest）
-> 与**检索质量门禁的默认路由**（假 embedding，比 1 份基线；不依赖 TEI、不联网、不需真密钥），
-> 另支持 `workflow_dispatch` 供答辩现场触发。
-> ★ **`task_eval` 与三个 Memory Gate 刻意不进 CI**（要真密钥、按 token 计费、模型输出有随机性）
-> ⇒ 论文**效果章的数字没有自动兜底**，改动批改链 / Memory 写链 / 评测器后须本机手动重跑
+> 说明：`tests/` 共 **379 例全部通过**（memory 94 + document_processing 101 + 其他 184）。
+> **代码覆盖率仍未恢复**，也没有覆盖率门槛。
+> ★ **本仓无 CI**：CI 与 pre-commit 已于 **2026-11-06**（`ed6bf3b`）移除，
+> 上述检查全部**本地手动执行**；`task_eval` 与 Memory Gate 更需要本机手动重跑
+> （要真密钥、按 token 计费、模型输出有随机性）。
+> ★ 论文效果章的数字没有自动兜底：改动批改链 / Memory 写链 / 评测器后请手动复跑
 > （Windows 上带 `PYTHONIOENCODING=utf-8`，否则打印 ✅ 会因 GBK 崩在 `print`）。
 
 ## Docker

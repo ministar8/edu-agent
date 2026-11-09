@@ -9,4 +9,4 @@
 - 用法：`PYTHONPATH=src uv run python -m evaluation.ragas.cli --dataset evals/datasets/ragas/ragas_paired20.jsonl --sample-per-type 5 --no-rerank --tag <标签>`
 - 整理产物：`scripts/ops/ragas_report.py` → `evals/results/generation/ragas/`。
 - ★ RAGAS 读数属旧代语料体系（归档 metrics.json 时间戳 2026-10-01），引用前查
-  `docs/EXPERIMENTS.md` §5 的代际脚注。
+  实验归档 / 论文第 6 章的代际脚注（本仓库不再保留 `EXPERIMENTS.md`）。

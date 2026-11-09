@@ -1,4 +1,4 @@
-"""gold 侧 `gold_answer_status` 校验（P−1-4 冻结清单 ① / EVIDENCE_CHAIN.md §4.4.7）。
+"""gold 侧 `gold_answer_status` 校验（P−1-4 冻结清单 ①）。
 
 与 `gold_sanity.py` 的关系
 --------------------------

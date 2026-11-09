@@ -40,9 +40,7 @@ FIELD_SCHEMA = {
 # 直接从 Schema 生成，避免重复维护；用 tuple 防止运行期意外修改
 FIELD_ORDER: tuple = tuple(FIELD_SCHEMA.keys())
 
-REQUIRED_FIELDS: tuple = tuple(
-    name for name, spec in FIELD_SCHEMA.items() if spec["必填"]
-)
+REQUIRED_FIELDS: tuple = tuple(name for name, spec in FIELD_SCHEMA.items() if spec["必填"])
 
 __all__ = ["FIELD_SCHEMA", "FIELD_ORDER", "REQUIRED_FIELDS", "assemble_prompt"]
 
@@ -78,9 +76,7 @@ def assemble_prompt(
     }
     missing = [name for name in REQUIRED_FIELDS if not provided.get(name, "").strip()]
     if missing:
-        raise ValueError(
-            f"assemble_prompt 缺少必填字段：{', '.join(missing)}"
-        )
+        raise ValueError(f"assemble_prompt 缺少必填字段：{', '.join(missing)}")
 
     parts = [
         f"[角色]\n{role}",

@@ -12,6 +12,8 @@ DEFAULT_AGENT = "edu-assistant"
 
 @dataclass
 class Agent:
+    """注册表条目：给前端看的描述 + 已编译的图。"""
+
     description: str
     graph_like: CompiledStateGraph
 
@@ -25,10 +27,16 @@ agents: dict[str, Agent] = {
 
 
 def get_agent(agent_id: str) -> CompiledStateGraph:
+    """取已注册的图。
+
+    未注册时直接 ``KeyError`` —— 存在性判断由调用方先做
+    （服务层 ``_resolve_agent`` 会转成 404 ``unknown_agent``）。
+    """
     return agents[agent_id].graph_like
 
 
 def get_all_agent_info() -> list[AgentInfo]:
+    """列出全部 agent 的元信息（供 ``/api/info`` 与前端 agent 选择器）。"""
     return [
         AgentInfo(key=agent_id, description=agent.description) for agent_id, agent in agents.items()
     ]

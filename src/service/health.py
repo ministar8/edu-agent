@@ -1,4 +1,4 @@
-"""依赖健康探针：反映各外部依赖（Embedding / Reranker / ChromaDB / LangSmith）的可用性。
+"""依赖健康探针：反映各外部依赖（Embedding / Reranker / ChromaDB / SQLite / LangSmith）的可用性。
 
 设计要点（对齐参考项目）：
 - **永远返回 200**，各依赖状态放在 body 中。该端点同时被 Docker healthcheck 使用，
@@ -11,6 +11,7 @@
 import asyncio
 import logging
 import socket
+import sqlite3
 import time
 from pathlib import Path
 from typing import Any
@@ -23,6 +24,7 @@ logger = logging.getLogger(__name__)
 
 PROBE_TIMEOUT = 2.0
 CHROMA_TCP_TIMEOUT = 0.25
+SQLITE_PROBE_TIMEOUT = 0.5
 
 
 def _elapsed_ms(started: float) -> float:
@@ -95,6 +97,60 @@ async def _probe_chromadb() -> dict[str, Any]:
     }
 
 
+def _sqlite_targets() -> dict[str, Path]:
+    """三个库各管一摊：账号 / 会话 / 长期记忆。"""
+    # 惰性导入：health 模块本身不该在 import 期拉起 SQLAlchemy engine
+    from db.session import DB_PATH
+
+    return {
+        "users": DB_PATH,
+        "checkpoints": Path(settings.SQLITE_DB_PATH),
+        "store": Path(settings.SQLITE_STORE_PATH),
+    }
+
+
+def _check_sqlite_file(path: Path) -> dict[str, Any]:
+    """只读探测单个库：能打开且能读到 schema 即 up。
+
+    刻意不写库（``mode=ro``）：探针可能被 healthcheck 高频调用，写操作会加写锁、
+    在 WAL 下还产生 checkpoint 开销。代价是检测不到「磁盘满」——那类故障
+    由写入路径的异常日志兜底。
+    """
+    started = time.perf_counter()
+    if not path.exists():
+        return {"status": "down", "latency_ms": _elapsed_ms(started), "error": "文件不存在"}
+    try:
+        conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=SQLITE_PROBE_TIMEOUT)
+        try:
+            conn.execute("SELECT count(*) FROM sqlite_master").fetchone()
+        finally:
+            conn.close()
+    except sqlite3.Error as exc:
+        return {
+            "status": "down",
+            "latency_ms": _elapsed_ms(started),
+            "error": f"{type(exc).__name__}: {exc}",
+        }
+    return {"status": "up", "latency_ms": _elapsed_ms(started)}
+
+
+async def _probe_sqlite() -> dict[str, Any]:
+    """并发探测三个库；任一 down 则整体 down，明细放 databases 便于定位。"""
+    started = time.perf_counter()
+    targets = _sqlite_targets()
+    names = list(targets)
+    results = await asyncio.gather(
+        *(asyncio.to_thread(_check_sqlite_file, targets[name]) for name in names)
+    )
+    databases = dict(zip(names, results, strict=True))
+    degraded = [name for name, info in databases.items() if info["status"] == "down"]
+    return {
+        "status": "down" if degraded else "up",
+        "latency_ms": _elapsed_ms(started),
+        "databases": databases,
+    }
+
+
 def _query_failure_snapshot() -> dict[str, Any]:
     """进程内检索查询失败的累计快照（只读，不构造向量库客户端）。
 
@@ -125,16 +181,18 @@ def _probe_langsmith() -> dict[str, Any]:
 async def collect_health() -> dict[str, Any]:
     """并发探测所有依赖，返回整体状态与逐项明细。"""
     async with httpx.AsyncClient(timeout=PROBE_TIMEOUT) as client:
-        embedding, reranker, chromadb = await asyncio.gather(
+        embedding, reranker, chromadb, sqlite = await asyncio.gather(
             _probe_embedding(client),
             _probe_reranker(client),
             _probe_chromadb(),
+            _probe_sqlite(),
         )
 
     dependencies: dict[str, dict[str, Any]] = {
         "embedding": embedding,
         "reranker": reranker,
         "chromadb": chromadb,
+        "sqlite": sqlite,
         "langsmith": _probe_langsmith(),
     }
 

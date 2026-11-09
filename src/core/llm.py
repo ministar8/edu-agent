@@ -1,9 +1,10 @@
 """LLM 工厂：整合 DashScope/DeepSeek 的思考模式处理，提供两类入口。
 
 - get_model(model_ref, temperature): agent 层使用，model_ref 形如 ``<gateway>:<model_id>``
-- get_llm(streaming, temperature): RAG 检索链使用，模型来自 settings.LLM_MODEL
+- get_llm(streaming, temperature): RAG 检索链使用；模型优先级为
+  显式 ``model_ref`` > ``configurable.model``（用户所选）> ``settings.LLM_MODEL``
 
-两条入口共用一份缓存，键为 ``(gateway, model_id, temperature, streaming)``。
+两条入口共用一份缓存，键为 ``(gateway, model_id, temperature, streaming, 思考开关)``。
 """
 
 from __future__ import annotations
@@ -13,12 +14,34 @@ import re
 
 from langchain_core.language_models.fake_chat_models import FakeListChatModel
 from langchain_openai import ChatOpenAI
+from langgraph.config import get_config
 
 from core.cache import BoundedCache
 from core.settings import settings
 from schema.models import Gateway, parse_model_ref
 
 logger = logging.getLogger(__name__)
+
+
+def config_model_ref() -> str | None:
+    """从当前 ``RunnableConfig`` 读取用户选择的模型标识（``<gateway>:<model_id>``）。
+
+    服务层把它写进 ``config["configurable"]["model"]``。**agent 层与 RAG 检索链共用
+    这一个读取点**：只给 agent 层用的话，「换模型」只改变回答措辞，而意图分类、
+    查询改写、HyDE 仍走 ``settings.LLM_MODEL`` —— 检索口径与回答口径分家，
+    换更强的模型也拿不到更好的检索结果。
+
+    **必须守卫异常**：直接调工具、离线评测、脚本里没有 runnable 上下文，
+    ``get_config()`` 会抛 ``RuntimeError``（同 ``agents.runtime.tools._sinks.stage_sink``）。
+    拿不到就返回 None，调用方各自回落到自己的默认值。
+    """
+    try:
+        config = get_config() or {}
+    except Exception:
+        return None
+    configurable = config.get("configurable") or {}
+    model_ref = configurable.get("model")
+    return model_ref if isinstance(model_ref, str) and model_ref else None
 
 
 class FakeToolModel(FakeListChatModel):
@@ -29,6 +52,7 @@ class FakeToolModel(FakeListChatModel):
     """
 
     def bind_tools(self, tools, *, tool_choice=None, **kwargs):
+        """假模型不绑定工具，原样返回自身（`create_agent` 装配期会调用它）。"""
         return self
 
 
@@ -79,6 +103,7 @@ def _build_client(
     *,
     streaming: bool,
     disable_thinking: bool = False,
+    client_cls: type[ChatOpenAI] = ChatOpenAI,
 ) -> ChatOpenAI:
     """构建 ChatOpenAI，并按厂商注入思考模式参数。
 
@@ -86,6 +111,8 @@ def _build_client(
     唯一用户是 RAGAS judge —— `answer_relevancy` 需要 `n>1`，而 DashScope 在
     thinking 开启时直接拒绝 `n>1`（实测 400 `The n parameter must be 1 when
     enable_thinking is true`）。judge 只需输出结构化打分，不需要思维链。
+
+    ``client_cls``：改用 ChatOpenAI 的子类来承载（供运行时模型代理使用）。
     """
     extra_body: dict = {}
     # 以网关为准判断厂商；URL 字符串可能不含 "dashscope"（例如 MaaS 自定义域名）
@@ -96,7 +123,9 @@ def _build_client(
 
     if disable_thinking and is_dashscope and _is_qwen3(model_id):
         extra_body["enable_thinking"] = False
-        return _finish_client(model_ref, model_id, temperature, streaming, extra_body)
+        return _finish_client(
+            model_ref, model_id, temperature, streaming, extra_body, client_cls=client_cls
+        )
 
     # DeepSeek / Qwen3.x：默认禁用思考模式（reasoning token 暴增输出费用）
     if (is_deepseek or _is_qwen3(model_id)) and not (is_qwen3_max and is_dashscope):
@@ -109,7 +138,9 @@ def _build_client(
     if is_qwen3_max and is_dashscope:
         extra_body["enable_thinking"] = True
 
-    return _finish_client(model_ref, model_id, temperature, streaming, extra_body)
+    return _finish_client(
+        model_ref, model_id, temperature, streaming, extra_body, client_cls=client_cls
+    )
 
 
 def _finish_client(
@@ -118,6 +149,8 @@ def _finish_client(
     temperature: float,
     streaming: bool,
     extra_body: dict,
+    *,
+    client_cls: type[ChatOpenAI] = ChatOpenAI,
 ) -> ChatOpenAI:
     kwargs: dict = dict(
         api_key=settings.api_key_for_model(model_ref),
@@ -131,7 +164,7 @@ def _finish_client(
     if extra_body:
         kwargs["extra_body"] = extra_body
 
-    return ChatOpenAI(**kwargs)
+    return client_cls(**kwargs)
 
 
 def _cached_client(
@@ -145,6 +178,26 @@ def _cached_client(
             model_ref, model_id, temperature, streaming=streaming, disable_thinking=disable_thinking
         ),
     )
+
+
+def build_uncached_client(
+    model_ref: str,
+    temperature: float,
+    *,
+    client_cls: type[ChatOpenAI] = ChatOpenAI,
+) -> ChatOpenAI:
+    """构造一个**不进缓存**的客户端，可指定 ChatOpenAI 子类来承载。
+
+    唯一用户是运行时模型代理（`agents.runtime.runtime_model`）：代理需要以子类形态
+    存在才能覆盖 `_generate` 等生成方法，而缓存键只含
+    ``(网关, 模型, 温度, streaming, 思考开关)`` —— 把子类混进缓存会让同键不同类，
+    取到哪一个取决于谁先建。因此代理刻意绕开缓存。
+
+    代理本身只做转发，真正发请求的仍是 ``get_model`` 返回的缓存实例，
+    所以这里每进程只多出一个轻量对象，不额外占连接池。
+    """
+    gateway, model_id = parse_model_ref(model_ref)
+    return _build_client(model_ref, model_id, temperature, streaming=True, client_cls=client_cls)
 
 
 def get_model(
@@ -172,13 +225,24 @@ def get_llm(
     model_ref: str | None = None,
     disable_thinking: bool = False,
 ) -> ChatOpenAI | FakeToolModel:
-    """基于 ``settings.LLM_MODEL`` 获取 LLM 实例（RAG 检索链使用）。
+    """获取 LLM 实例（RAG 检索链使用），模型按三级优先级解析。
+
+    **优先级**：``model_ref`` 参数 > ``configurable.model``（用户在下拉里选的）>
+    ``settings.LLM_MODEL``（进程级默认）。
+
+    中间这一级是 2026-11-09 补的：此前检索链固定读 ``LLM_MODEL``，用户在界面上
+    换模型只影响回答措辞，**意图分类 / 查询改写 / HyDE 仍用旧模型** —— 检索口径与
+    回答口径分家，换更强的模型拿不到更好的检索结果。加上之后「换模型」才作用于
+    整条知识问答链路。
+
+    ``configurable.model`` 的读取必须容错（见 :func:`config_model_ref`）：
+    离线评测、脚本、直接调工具时没有 runnable 上下文，读不到就回落 ``LLM_MODEL``。
 
     默认非流式 —— 与全部 RAG 调用点一致；需要流式时显式传 ``streaming=True``。
 
-    ``model_ref``：显式覆盖模型（形如 ``<gateway>:<model_id>``）。供「同一进程里
-    需要用不同模型」的场景，目前唯一用户是 RAGAS judge
-    （`settings.ragas_judge_model`，默认仍跟随 ``LLM_MODEL``）。
+    ``model_ref``：显式覆盖模型（形如 ``<gateway>:<model_id>``），**优先级最高**。
+    供「同一进程里必须用指定模型、不受用户选择影响」的场景，目前唯一用户是
+    RAGAS judge（`settings.ragas_judge_model`，默认仍跟随 ``LLM_MODEL``）。
     —— 之所以要能覆盖：judge 与检索链/生成的**配额是按模型分配的**，实测
     `qwen3.8-flash` 免费额度用尽而其余模型可用；若不能分离，judge 只能被迫换掉
     整条链的口径。
@@ -201,7 +265,7 @@ def get_llm(
     ``FakeToolModel`` 无法满足 structured output，因此 ``call_structured_*`` 会返回 None、
     检索链回落到规则路径 —— 这正是无外部依赖评测想要的行为。
     """
-    ref = model_ref or settings.LLM_MODEL
+    ref = model_ref or config_model_ref() or settings.LLM_MODEL
     # 与 get_model 同理：FakeToolModel 有状态（responses 队列会被消费），不进缓存
     if parse_model_ref(ref)[0] is Gateway.FAKE:
         return FakeToolModel(responses=["This is a test response from the fake model."])

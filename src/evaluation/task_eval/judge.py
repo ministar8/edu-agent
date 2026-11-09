@@ -263,7 +263,7 @@ _RETRIEVAL_LAYER_REASONS = frozenset({"retrieval_miss", "retrieval_dropped", "ev
 def retrieval_layer_gate_open(
     retrieval_status: object, pack_nonempty: object, task: object = ""
 ) -> bool:
-    """检索层归因的 **tier-0 门**（`EVIDENCE_CHAIN.md` §4.3「Verify 归因」行）。
+    """检索层归因的 **tier-0 门**（「Verify 归因」行）。
 
     为什么要有这道门（实测，非措辞）：`phase1_final_gate_20261008.jsonl` 的 15 条 verify
     `retrieval_status` **全是 `ok`**、`pack_nonempty` **全是 True**、`evidence_count` 1–5，

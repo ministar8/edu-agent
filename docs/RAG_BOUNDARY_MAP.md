@@ -26,7 +26,7 @@
 
 | # | 调用方 | 位置 | 性质 |
 |---|---|---|---|
-| 1 | Agent 检索工具 `_retrieve_payload()` | `agents/runtime/tools.py` | 生产 |
+| 1 | Agent 检索工具 `retrieve_payload()` | `agents/runtime/tools/_search.py` | 生产 |
 | 2 | 检索门禁 | `evaluation/gates/retrieval_gate/_gate.py` | 门禁 |
 | 3 | RAGAS 质量评测 | `evaluation/ragas/adapters.py` | 评测 |
 | 4 | 任务评测探针 | `evaluation/task_eval/retrieval_probe.py` | 评测 |
@@ -86,7 +86,7 @@
 - **I4 `use_rerank` 语义**：表示"按重排口径准备候选（决定 coarse_k）"，不表示"会调用 rerank()"；是否执行看 `depth.skip_rerank` × `RERANK_ENABLED`。
 - **I5 缓存隔离**：`routes` 缓存命中必须浅拷贝（下游写 metadata 会污染缓存）；语义缓存存**裁剪前**的 FusedEvidence，命中后仍过 finalize + apply（顺序见 `_semantic_cache_codec` 文档串）。
 - **I6 溯源真源**：`rerank_used` 不是独立布尔，唯一真源是 `rerank_status == success`（`pipeline/_orchestrator._tag_evidence_provenance`）。溯源字段一律走 metadata 下划线前缀键（`_retrieval_depth/_route_type/_effective_k/...`），门禁断言依赖这些键名。
-- **I7 双保险**：exam 资源过滤在召回侧（policy.eligibility_where + merge_where_filters 进 Chroma where）与出包侧（`evidence_policy._resource_blocked`）各一道，缺一不可。
+- **I7 双保险**：exam 资源过滤在召回侧（`schema.TaskPolicy.blocked_doc_roles` 经 `rag.retrieval.policy_filter.eligibility_where` 翻译成 Chroma where）与出包侧（`evidence_policy._resource_blocked`）各一道，缺一不可。
 
 ## 7. 人肉同步点（"约定 > 类型"清单，答辩问软肋就用这并）
 
@@ -166,14 +166,14 @@
 | G2 | `retrieval/llm_calls.py`（404 行）不在职责区表 | 所有在线 LLM 调用的唯一出口 | **已收口**：已迁至 `core/llm_calls.py`（横切基建，与 `core/llm.py` 同层），批改专用 KV 解析拆至 `agents/specialists/grading_salvage.py`，详见 `docs/INFRA_MIGRATION_PLAN.md` Batch A |
 | G3 | §1 调用方表旧路径 `agents/tools.py` | 实为 `agents/runtime/tools.py` | **已纠正（本版）** |
 | G4 | 跨包边实测：rag→document_processing **6 条全在**`chunking/cleaner/_stages.py`；rag→prompts **4 条**（hyde/llm_calls/query_classifier/query_decomposer 的提示词） | 方向单向、用途集中：离线清洗 + 在线提示词 | **登记，无需动**：`chunking/` 是离线入库组件，`document_processing` 是其下游纯计算层，方向正确 |
-| G5 | rag→agents/service/evaluation/db 实测 **0 条** | §6 不变量 I 集的数据佐证 | **由 `tests/test_rag_boundaries.py` 锁住** |
+| G5 | rag→agents/service/evaluation/db 实测 **0 条** | §6 不变量 I 集的数据佐证 | **由 `tests/test_rag/test_rag_boundaries.py` 锁住** |
 | G6 | `common/synonyms.py` 归属模糊 | 被 memory/topics.py + rag/retrieval/* 双向消费，是检索词表 | **已明确**：`rag/common/synonyms.py` 是检索词表（SYNONYM_MAP / SYNONYM_FORWARD / SYNONYM_REVERSE），`memory/topics.py` 的消费已在 §10.3 越界通道登记（memory→rag 唯一允许通道），语义清晰 |
 | G7 | `retrieval/semantic_cache.py` 是缓存还是策略 | 在 retrieval/ 下，做缓存读写 | **已明确**：属于 §2-⑥（缓存/指标），只负责语义缓存读写与回写，不做检索策略决策 |
 
 ### 10.3 越界通道登记（跨包合法通道，含语义）
 
 除 rag 自身外，实测时还确认了外层消费 rag 的**全部**入口（非仅上文 §1 的检索
-5 调用方），已落护栏测试 `tests/test_rag_boundaries.py`（AST 静态扫描，任一
+5 调用方），已落护栏测试 `tests/test_rag/test_rag_boundaries.py`（AST 静态扫描，任一
 新文件加 import 即失败）：
 
 | 边 | 允许文件（其余一律禁止） | 语义 |

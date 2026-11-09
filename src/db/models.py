@@ -5,10 +5,16 @@ from datetime import UTC, datetime
 from sqlalchemy import Boolean, DateTime, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column
 
-from db.session import Base
+from db.base import Base
 
 
 class User(Base):
+    """系统用户：账号、密码哈希、角色与启用状态。
+
+    会话与长期记忆不在这张表里 —— 前者在 ``checkpoints.db``，后者在
+    ``store.db``，三者按 ``user_id`` 在应用层关联，不做跨库 JOIN。
+    """
+
     __tablename__ = "users"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)

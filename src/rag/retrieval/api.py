@@ -57,9 +57,9 @@ async def retrieve_for_task(
         agent_prior=agent_prior,
     )
 
-    from schema.task_policy import merge_where_filters
+    from rag.retrieval.policy_filter import eligibility_where
 
-    recall_filter = merge_where_filters(None, policy.eligibility_where())
+    recall_filter = eligibility_where(policy)
     # 多取候选 → layer 软加权 → 再截 top-k（否则 preferred 层进不了池）
     candidate_k = max(k * 3, 15)
     fused, verdict = await aretrieve_evidence_raw(

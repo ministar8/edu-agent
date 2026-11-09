@@ -161,7 +161,18 @@ def test_infra_only_imports_core_schema_third_party() -> None:
         for top in _imports_of(p):
             _check(
                 rel,
-                top in INFRA_ALLOWED or top not in {"agents", "service", "evaluation", "memory", "prompts", "rag", "db", "document_processing"},
+                top in INFRA_ALLOWED
+                or top
+                not in {
+                    "agents",
+                    "service",
+                    "evaluation",
+                    "memory",
+                    "prompts",
+                    "rag",
+                    "db",
+                    "document_processing",
+                },
                 f"infra 禁止向业务包反向依赖（{rel} import {top}）",
             )
     assert not VIOLATIONS, "\n".join(VIOLATIONS)
@@ -255,4 +266,6 @@ def test_collection_identities_defined_only_in_collections() -> None:
         hit = _assigned_names(p) & COLLECTION_IDENTITY_NAMES
         if hit:
             offenders.append(f"{p.relative_to(SRC)}: {'、'.join(sorted(hit))}")
-    assert not offenders, "集合身份必须只在 rag/retrieval/collections.py 定义：\n" + "\n".join(offenders)
+    assert not offenders, "集合身份必须只在 rag/retrieval/collections.py 定义：\n" + "\n".join(
+        offenders
+    )

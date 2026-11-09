@@ -46,8 +46,9 @@ def _cache_key(
     且 `aretrieve_evidence` **不 import** `apply_evidence_policy`
     ⇒ 缓存命中**也无法绕过 release 裁剪**（每次都按当前 policy 重做）⇒ 无泄露。
 
-    另：`task_mode` 已**间接**进 key —— 召回 filter 来自 `policy.eligibility_where()`，
-    而各 mode 的 `exam_resources` 不同 ⇒ filter 不同 ⇒ `filter_sig` 不同。
+    另：`task_mode` 已**间接**进 key —— 召回 filter 来自
+    `policy_filter.eligibility_where(policy)`，而各 mode 的 `exam_resources`
+    不同 ⇒ filter 不同 ⇒ `filter_sig` 不同。
     （实测仅 `explain` 的 `eligibility_where()` 返回 `None`，不存在两个 mode 同时为空。）
 
     ⚠️ **改动须知**：若将来把 `_with_topup` / `finalize_with_layer_ranking` /

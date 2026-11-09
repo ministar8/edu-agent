@@ -216,6 +216,7 @@ _INBOUND_KEYS = ("task_context", "context_mode")
 
 
 async def run_supervisor(state: TeachingState, config: RunnableConfig | None = None) -> dict:
+    """内层 supervisor 节点：白名单搬运字段、裁剪历史、按异常类型打标分段。"""
     raw = state.get("messages") or []
     # 只裁剪「本轮送给模型的输入」；state/checkpointer 仍保留完整历史
     trimmed = trim_conversation(raw, max_messages=settings.MEMORY_HISTORY_MAX_MESSAGES)
@@ -263,6 +264,7 @@ async def finalize(state: TeachingState, config: RunnableConfig | None = None) -
 
 
 def build_teaching_graph() -> CompiledStateGraph:
+    """装配外层四节点线性图：prepare_task → load_memory → supervisor → finalize。"""
     builder: StateGraph = StateGraph(TeachingState)
     builder.add_node("prepare_task", prepare_task)
     builder.add_node("load_memory", load_memory)

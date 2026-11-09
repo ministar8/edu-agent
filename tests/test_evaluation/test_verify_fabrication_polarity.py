@@ -111,6 +111,3 @@ def test_runner_writes_verdict_polarity_with_marker() -> None:
         # 标记必须在册 ⇒ report 侧按 verdict 极性解码（不是 metric 极性）
         assert "ver_fabricated" in record.item_reasons
         assert _fabrication_flag(record.to_dict()) is expect_fabricated_flag
-
-
-

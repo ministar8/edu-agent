@@ -41,7 +41,7 @@ async def safe_remember_status[T](
 ) -> tuple[T | None, str]:
     """同 `safe_remember`，但把结果与**读链状态**分开返回。
 
-    状态值域（与 `EVIDENCE_CHAIN.md` §5 B4 的 `memory_read_status` 对齐）：
+    状态值域（与 `memory_read_status` 的四态口径对齐）：
     - `success`：调用完成（**不代表有卡** —— 空串由调用方判成 `empty`）；
     - `failed`：超时或抛错 ⇒ 下游必须记 `None`（未测量），**绝不**记 False。
 

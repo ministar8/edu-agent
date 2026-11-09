@@ -1,7 +1,7 @@
 # RAG 包导航（代码侧 · 与论文第 3 章对齐）
 
 > **只讲主路径与命名，不重复设计论证。**  
-> 设计 / 策略契约 / 实验数字见 `docs/`：`ARCHITECTURE_RETRIEVAL.md` · `RETRIEVAL_LAYER_DESIGN.md` · `RETRIEVAL_POLICY.md` · `EXPERIMENTS.md`。
+> 设计 / 策略契约 / 实验数字见 `docs/`：`ARCHITECTURE.md` · `ARCHITECTURE_RETRIEVAL.md` · `RAG_BOUNDARY_MAP.md`（实验数字不随仓库同步）。
 
 ## 主路径（6 步，答辩与读码共用）
 
@@ -27,7 +27,7 @@
 |---|---|---|---|
 | 门面 / 对外 API | **retriever** | `retrieval/retriever.py` | 不是 `routes`（那是单路执行） |
 | 产品检索入口 | **retrieve_for_task** | `retrieval/api.py` | 不是测量入口（那里不裁剪） |
-| 阶段编排（9 步流水线） | **pipeline** | `retrieval/pipeline/` | 不是「论文里的 Plan」 |
+| 阶段编排（9 阶段 = 8 个 SSE 事件 + finalize 收尾） | **pipeline** | `retrieval/pipeline/` | 不是「论文里的 Plan」 |
 | 论文里的 Plan | **RetrievalPlan** | `retrieval/retrieval_plan.py` | 与 TaskPolicy 不是一回事 |
 | 策略真源（安全/披露） | **TaskPolicy** | `schema/task_policy.py` + `retrieval/task_policy.py` | 不管 k / coarse_k |
 | 路由**怎么拼**（查什么） | **recall** | `retrieval/recall.py` | 不执行检索 |
@@ -40,7 +40,7 @@
 |---|---|---|
 | **TaskPolicy** | 进不进池、包里能不能带答案/题号 | `exam_resources` · `answer_policy` · `preferred_layers` |
 | **RetrievalPlan / depth** | 算多少、跳不跳分解/重排准备 | `k` · `coarse_k` · `skip_decompose` · `skip_rerank` |
-| **部署开关** | 这个环境是否真跑 rerank 等 | `settings.RERANK_ENABLED`（见 `docs/RERANK_SWITCH_ANALYSIS.md`） |
+| **部署开关** | 这个环境是否真跑 rerank 等 | `settings.RERANK_ENABLED` |
 
 ★ `use_rerank` **参数** ≠ 是否执行重排：它表示「按重排口径准备候选（影响 coarse_k）」；真正是否调用 `rerank()` 还看 `depth.skip_rerank` 与 `RERANK_ENABLED`。
 

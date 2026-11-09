@@ -181,7 +181,6 @@ L2 方法文/专项 ──trains──→ KP
 | 工具 | 用途 |
 |---|---|
 | `scripts/ingest/gen_kp_skeleton.py` | 骨架生成（可重跑覆盖） |
-| `docs/KP_SKELETON.md` | 人读树（与 jsonl 同步） |
 | `docs/KB_MASTER_DESIGN.md` | 知识库总册 |
 
 **Coverage Test**：用 2009–2025 真题反向锚定；未命中记 GAP，禁止硬贴最近节点。

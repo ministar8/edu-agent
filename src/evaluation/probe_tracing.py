@@ -204,7 +204,13 @@ class _StagePatcher:
         self._originals: dict[str, Any] = {}
         self._flags = {"in_dedup_stage": False, "in_rerank_stage": False}
 
-    def wrap_stage(self, attr: str, on_enter: Callable[[], None], on_exit: Callable[[], None], record_key: str | None) -> None:
+    def wrap_stage(
+        self,
+        attr: str,
+        on_enter: Callable[[], None],
+        on_exit: Callable[[], None],
+        record_key: str | None,
+    ) -> None:
         """包裹一个阶段函数：进出时调 on_enter/on_exit，可选记录其返回值。"""
         original = getattr(self._R, attr, None)
         if original is None:

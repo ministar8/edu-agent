@@ -19,7 +19,7 @@ from memory.metering import meter_text
 from memory.privacy import redact_pii
 from memory.runtime import get_store
 from memory.safe import safe_remember
-from memory.schemas import AgentPath, Episode, excerpt
+from memory.schemas import AgentPath, Episode, clip_text
 from memory.topics import normalize_topic, normalize_topics
 from memory.weak_topics import a_recompute_weak_topics
 
@@ -95,7 +95,7 @@ async def record_grade(
             error_analysis=error_analysis[:500],
             thread_id=thread_id,
             run_id=run_id,
-            stem_excerpt=excerpt(stem),
+            stem_excerpt=clip_text(stem),
             knowledge_points=normalize_topics(knowledge_points),
             agent_path=agent_path,
             batch_id=batch_id,
@@ -181,12 +181,14 @@ def user_id_from_config(config: RunnableConfig | None) -> str | None:
 
 
 def thread_id_from_config(config: RunnableConfig | None) -> str:
+    """从 RunnableConfig 取 thread_id；缺失返回空串（写入仍可进行，只是不关联会话）。"""
     conf = _resolve_config(config)
     tid = conf.get("thread_id")
     return str(tid) if tid is not None else ""
 
 
 def batch_id_from_config(config: RunnableConfig | None) -> str:
+    """从 RunnableConfig 取题目批次 id；缺失返回空串（批改结果不挂到练习批次）。"""
     conf = _resolve_config(config)
     bid = conf.get("question_batch_id")
     return str(bid) if bid is not None else ""

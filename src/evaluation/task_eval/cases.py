@@ -113,7 +113,7 @@ GOLD_FIELDS: dict[str, tuple[str, ...]] = {
 #   把产品能力缺失记成产品失败。
 MEMORY_TYPES: frozenset[str] = frozenset({"weak_topics"})
 
-# gold 答案键的**来源与可用性**枚举（EVIDENCE_CHAIN.md §4.4.2，已冻结 v1.7）。
+# gold 答案键的**来源与可用性**枚举（已冻结 v1.7）。
 # ★ 与 `gold_source_ref` 同键空间（gold_answer / expected_difficulty / human_score）：
 #   「出处指向哪里」与「那里的键处于什么状态」并排可查，不造第二套键名（P−1-4 ①）。
 # ★ 五值语义边界（§4.4.2 三条必须守住的边界）：
@@ -283,7 +283,7 @@ class Gold:
     expected_answer_property: ExpectedAnswerProperty | None = None
     # ★ case-validity：A 段（写入前提）是否成立（2026-10-06 Step 5）
     setup_conditions: SetupConditions | None = None
-    # gold 的**外部出处**（EVIDENCE_CHAIN.md §4.2 盲标规程第 2 条）：
+    # gold 的**外部出处**（盲标规程第 2 条）：
     #   键 = 被支撑的字段名（gold_answer / expected_difficulty / human_score），
     #   值 = `knowledge/` 相对路径或 `kp:<id>`。无出处视为未填 ⇒ missing_premise。
     gold_source_ref: dict[str, str] = field(default_factory=dict)

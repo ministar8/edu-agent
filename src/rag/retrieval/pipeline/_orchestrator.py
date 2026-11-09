@@ -95,7 +95,7 @@ async def _run_stages_late(
     stage_ms: dict[str, float],
     state: _RunState,
 ) -> list[Document]:
-    """阶段 5~9：去重/阈值 → 重排 → HyDE → 窗口展开。就地更新 state/stage_ms，返回最终文档。"""
+    """阶段 5~8：去重/阈值 → 重排 → HyDE → 窗口展开。就地更新 state/stage_ms，返回最终文档。"""
     _emit_stage(on_stage, "dedup")
     (
         filtered,
@@ -255,7 +255,7 @@ def _finalize_retrieval(
     started_at: float,
     stage_ms: dict[str, float],
 ) -> list[Document]:
-    """阶段 10：给证据打溯源标记，并写出检索摘要指标。
+    """阶段 9（finalize）：给证据打溯源标记，并写出检索摘要指标；本阶段不上报 SSE 事件。
 
     指标里刻意同时保留**各阶段计数**（before_threshold / after_dedup /
     after_threshold / after_rerank / after_window）—— 只看最终条数无法判断
@@ -311,6 +311,34 @@ def _emit_error_metrics(
             "error_type": exc.__class__.__name__,
         },
     )
+
+
+def _deliver_bypass_state(
+    state: _RunState,
+    stage_ms: dict[str, float],
+    rerank_status_out: dict[str, str] | None,
+    plan_out: _PlanSink | None,
+) -> None:
+    """旁路送达：把 ``rerank_status`` 与已解析计划交回调用方（门面）。
+
+    **必须在 ``finally`` 里调用**：空结果包没有文档可挂状态，异常路径也走不到
+    正常返回 —— 若只在成功分支写，``_stage_rerank`` 已算出的
+    ``off`` / ``degraded`` / ``failed`` 会在 retriever 桥接这一跳被整包丢弃。
+    异常发生在重排阶段之前时写入 ``""``（未知，不回填）。
+    """
+    if rerank_status_out is not None:
+        rerank_status_out["rerank_status"] = state.rerank_status
+    if plan_out is not None:
+        plan_out.depth = state.depth
+        plan_out.k = state.k
+        plan_out.coarse_k = state.coarse_k
+        plan_out.effective_threshold = state.effective_threshold
+        plan_out.retrieval_layer = state.retrieval_layer
+        plan_out.route_type = state.route_type
+        plan_out.cat = state.cat
+        plan_out.sub_queries = list(state.sub_queries)
+        plan_out.decomposed = state.decomposed
+        plan_out.decompose_ms = float(stage_ms.get("decompose_ms", 0.0))
 
 
 # ★ ``rerank_status_out``（修复批 Important-3，B2 送达断链的堵点）：非 None 时，
@@ -378,17 +406,4 @@ async def aretrieve_documents(
         )
         raise
     finally:
-        if rerank_status_out is not None:
-            rerank_status_out["rerank_status"] = state.rerank_status
-        # 旁路送达：空包/异常路径也要把已解析的计划带回门面（同一 finally 语义）。
-        if plan_out is not None:
-            plan_out.depth = state.depth
-            plan_out.k = state.k
-            plan_out.coarse_k = state.coarse_k
-            plan_out.effective_threshold = state.effective_threshold
-            plan_out.retrieval_layer = state.retrieval_layer
-            plan_out.route_type = state.route_type
-            plan_out.cat = state.cat
-            plan_out.sub_queries = list(state.sub_queries)
-            plan_out.decomposed = state.decomposed
-            plan_out.decompose_ms = float(stage_ms.get("decompose_ms", 0.0))
+        _deliver_bypass_state(state, stage_ms, rerank_status_out, plan_out)

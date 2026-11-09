@@ -36,7 +36,12 @@ def test_is_user_visible_message_filters_system_and_tool() -> None:
 def test_is_user_visible_message_filters_empty_or_tool_call_ai() -> None:
     assert _is_user_visible_message(_ai(content="")) is False
     assert _is_user_visible_message(_ai(content="   ")) is False
-    assert _is_user_visible_message(_ai(content="中间决策", tool_calls=[{"name": "t", "args": {}, "id": "1"}])) is False
+    assert (
+        _is_user_visible_message(
+            _ai(content="中间决策", tool_calls=[{"name": "t", "args": {}, "id": "1"}])
+        )
+        is False
+    )
 
 
 def test_is_user_visible_message_passes_plain_ai() -> None:
@@ -94,12 +99,7 @@ def test_token_sse_skips_when_stream_tokens_false() -> None:
 def test_token_sse_skips_non_chunk_or_skip_stream() -> None:
     ui = StreamInput(message="你好", stream_tokens=True)
     assert _token_sse((AIMessage(content="答"), {}), ui) == []
-    assert (
-        _token_sse(
-            (AIMessageChunk(content="答"), {"tags": ["skip_stream"]}), ui
-        )
-        == []
-    )
+    assert _token_sse((AIMessageChunk(content="答"), {"tags": ["skip_stream"]}), ui) == []
 
 
 def test_token_sse_emits_token_frame() -> None:

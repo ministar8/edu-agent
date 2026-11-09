@@ -6,15 +6,16 @@
 
 ### datasets
 
-实验输入数据。
+实验输入数据（清单与实仓一致；各目录用途见目录内 README，条数以文件实际内容为准）：
 
 - `golden/` — 检索黄金集、探针 queries（156 条黄金 query + 5 条探针，见 `evals/datasets/golden/README.md`）
 - `corrections/` — 真题答案键人工修正表 `exam_answer_corrections.json`（被 `evaluation.task_eval.assets.load_answer_corrections()` 只读消费）
+- `demo/` — Phase 0 效果测量的 case 来源（`qa` / `generate` / `grade` / `verify` / `memory` 五任务 + 校准与复核集；2026-11 恢复，见目录内 README）
+- `probes/` — Phase 0 探针考古层（`verify_cases.jsonl`，与 `probes_phase1/` 同名文件逐字节相同）
+- `probes_phase1/` — Phase 1 回归集（现行权威：`verify_cases.jsonl` + `generate_cases.jsonl`）
+- `ragas/` — RAGAS 组件指标的配对样本 `ragas_paired20.jsonl`
 
-以下目录在 README 早期版本中有承诺，但对应数据/产物尚未补全，**不在本仓当前版本中存在**，不在此列：
-
-- `ragas/`、`analysis/`（`datasets/` 下，缺 RAGAS 配对样本与语料覆盖对照）
-- `demo/`、`probes/`、`probes_phase1/`（引用纪律里提及的跨目录同名文件，实际目录不存在）
+`analysis/`（语料覆盖对照）尚未落地，不在本仓当前版本中存在。
 
 ### baselines
 
