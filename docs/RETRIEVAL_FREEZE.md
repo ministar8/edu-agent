@@ -145,6 +145,32 @@ PYTHONPATH=src uv run python -m evaluation.task_eval run --no-agent
 
 ---
 
+## 7. 2026-11-10 更新：端到端链路已恢复
+
+`task_eval run`（不带 `--no-agent`）此前因 `scripts/lib/agent_behavior_smoke.py` 在
+`3e20b01 "clean"` 被整包删除，全线报 `No module named 'lib'`；历史所有 task_eval
+数字其实都来自 `--no-agent` 检索探针。该 harness 已恢复，回归锁见
+`tests/test_evaluation/test_agent_behavior_smoke.py`。
+
+**本冻结不受影响**：§3 六口径指标全部来自纯检索链，与 agent 无关，无需重录基线。
+
+但 §6 的「无法量化生成侧」需要修正：现在可直接跑带 agent 的 `task_eval run`，拿到
+真实 `reply` / `tool_calls` / 机械判据（Memory 四率、Verify 行为层三判据等）。
+`--no-judge` 时 Final Quality 仍为 n/a —— judge 是独立的 LLM 评分，需单独开启。
+
+首次端到端跑通（`--limit 5 --no-judge`，25 条）即暴露两个此前完全看不见的问题：
+
+| 现象 | 实际原因 | 归属 |
+|---|---|---|
+| Grade `gen_ok=0.000` | 产品输出 `score: 100 / feedback: ...`，而 `_runner_support._GRADE_FIELD_RE` 只认「得分\|评分\|分数\|反馈\|评语\|扣分」 | 评测判据与输出格式口径错位 |
+| Generate 主指标 `0.000` | `gen_structure` 0/5，多项判据 `missing_premise` | 生成侧质量 / 判据严格度 |
+
+二者都在**生成侧**，不触及检索链，按 §4 纪律单独处置，不得顺手改检索参数。
+Memory 侧则已给出可判分母：`memory_recalled=1.000`、`correct-use rate=0.800`
+（正样本 3 条全部前置条件成立）、`memory_traceable=1.000`。
+
+---
+
 ## 7. 优化实验记录
 
 ### 7.1 P0：放宽同 section 去重（已回滚）

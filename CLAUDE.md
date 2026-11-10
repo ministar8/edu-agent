@@ -49,6 +49,12 @@ PYTHONPATH=src uv run python -m evaluation.ragas.cli --dataset evals/datasets/go
 PYTHONPATH=src uv run python -m evaluation.task_eval sanity       # Gold 体检，进 0B 前必跑
 PYTHONPATH=src uv run python -m evaluation.task_eval run --no-agent   # 只跑检索探针，零 LLM 成本
 PYTHONPATH=src uv run python -m evaluation.task_eval run          # 跑 agent + judge，出效果数字（消耗 token）
+# ★ 口径纪律：`--no-agent` 只跑检索探针，report 的 Retrieval 列有效，但 Generation 列
+#   恒为 gen_ok=0.000、Final Quality 全 n/a（runner 把 reply 置空）⇒ 只能当检索指标引用，
+#   **不得**写成「端到端验证通过」。2026-11-10 前所有 task_eval 数字都来自这一支。
+# ★ 带 agent 的 run 依赖 `scripts/lib/agent_behavior_smoke.py`（曾被 `3e20b01 "clean"`
+#   整包删除，症状是 No module named 'lib' → tool_error）。改 harness 后必须重跑
+#   `uv run pytest tests/test_evaluation/test_agent_behavior_smoke.py`。
 PYTHONPATH=src uv run python -m evaluation.task_eval reprobe      # 只重跑检索探针（零 LLM）
 PYTHONPATH=src uv run python -m evaluation.task_eval backfill     # 回填机械可算字段（零 LLM）
 
