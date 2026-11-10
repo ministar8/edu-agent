@@ -16,7 +16,7 @@
 ## 排序的基本概念
 
 > section_id: basic-ds-sort-concept
-> kp_ids: []
+> kp_ids: [ds.sort.insertion]
 
 **定义**：按关键字递增或递减重新排列记录。
 
@@ -186,7 +186,7 @@
 ## 外部排序
 
 > section_id: basic-ds-sort-external
-> kp_ids: []
+> kp_ids: [ds.sort.external]
 
 **定义**：待排序数据量大到无法一次性全部装入内存时，需要在内存与外存之间分批交换数据、经多趟归并完成排序，这类方法统称外部排序。
 

@@ -81,12 +81,14 @@
 
 **思想**：**科学计数法的硬件化**；阶码管范围，尾数管精度，二者独立编码。
 
+**直观理解**：小数点位置会浮动、不固定的数，就是用浮点数表示；阶码决定小数点往哪边移、移多少位，尾数决定有效数字。
+
 ---
 
 ## 进位计数制与进制转换
 
 > section_id: basic-co-representation-radix
-> kp_ids: []
+> kp_ids: [co.representation.fixed_point]
 
 **定义**：进位计数制中，每个数位所用不同数码的个数称**基数**；某位数码所表示的值等于该数码乘以一个与数位有关的常数，这个常数称**位权**。一个数的数值等于各位数码按权相加。
 
@@ -112,7 +114,7 @@
 ## 机器数与真值
 
 > section_id: basic-co-representation-machine_number
-> kp_ids: []
+> kp_ids: [co.representation.complement]
 
 **真值**：带 `+`/`-` 符号的数，如 +15、−8，是机器数所代表的实际值。
 
@@ -154,7 +156,7 @@
 ## 字符与汉字编码
 
 > section_id: basic-co-representation-character
-> kp_ids: []
+> kp_ids: [co.representation.encoding]
 
 **BCD 码**：用二进制编码的十进制数，每 4 位二进制对应 1 位十进制 0~9。
 
@@ -174,7 +176,7 @@
 ## 校验码
 
 > section_id: basic-co-representation-check_code
-> kp_ids: []
+> kp_ids: [co.representation.checksum]
 
 **定义**：校验码（检错纠错编码）通过增加冗余码来发现或纠正数据在传输/存储中的错误。
 
@@ -235,7 +237,7 @@
 ## 定点数与浮点数
 
 > section_id: basic-co-representation-fixed_vs_float
-> kp_ids: []
+> kp_ids: [co.representation.fixed_point, co.representation.ieee754]
 
 **定义**：定点数的小数点位置固定（纯整数或纯小数）；浮点数的小数点位置浮动，形如 N = r^E × M，其中阶码 E 为定点整数、尾数 M 为定点小数、底 r 通常为 2。
 
@@ -275,7 +277,7 @@
 ## C 语言中的数据类型转换
 
 > section_id: basic-co-representation-c_conversion
-> kp_ids: []
+> kp_ids: [co.representation.integer_op]
 
 **强制类型转换的本质**：保持位值不变，仅改变解释这些位的方式。
 
@@ -297,7 +299,7 @@
 ## 运算器与加法器
 
 > section_id: basic-co-representation-alu
-> kp_ids: []
+> kp_ids: [co.cpu.datapath]
 
 **运算器组成**：以**算术逻辑单元 ALU** 为核心，含通用寄存器（累加器 ACC、乘商寄存器 MQ、操作数寄存器 X 等）、暂存寄存器、程序状态字寄存器 PSW、移位器与计数器。ALU 的位数通常就是机器字长。
 
@@ -330,7 +332,7 @@
 ## 大端序与小端序
 
 > section_id: basic-co-representation-endianness
-> kp_ids: []
+> kp_ids: [co.representation.endianness]
 
 **定义**：多字节数据在内存中按字节存放时，各字节与地址的对应关系称**字节序**。**大端序（Big-Endian）** 把数据的**高字节存放在低地址**、低字节存放在高地址；**小端序（Little-Endian）** 把数据的**低字节存放在低地址**、高字节存放在高地址。整字内部的位序不受影响，两种序只决定字节之间的排布。
 

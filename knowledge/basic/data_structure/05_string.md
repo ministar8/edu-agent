@@ -16,7 +16,7 @@
 ## 串的基本概念
 
 > section_id: basic-ds-string-concept
-> kp_ids: []
+> kp_ids: [ds.string.match]
 
 **定义**：串是元素为字符的线性表；主串与子串；串长。
 
@@ -65,7 +65,7 @@
 ## 串的术语与位序约定
 
 > section_id: basic-ds-string-terms
-> kp_ids: []
+> kp_ids: [ds.string.match]
 
 **定义**：串（字符串）是由零个或多个**字符**组成的有限序列，一般记为 S = 'a₁a₂…aₙ'（n ≥ 0）。其中 S 是**串名**，单引号内的字符序列是**串值**，n 是**串长**。
 
@@ -85,7 +85,7 @@
 ## 串的存储结构
 
 > section_id: basic-ds-string-storage
-> kp_ids: []
+> kp_ids: [ds.string.match]
 
 **定义**：串在内存中的表示分为顺序存储与链式存储两类。
 
@@ -160,7 +160,7 @@ next[j] = s₁ 的最长相等前后缀长度 + 1
 ## 广义表
 
 > section_id: basic-ds-string-generalized_list
-> kp_ids: []
+> kp_ids: [ds.linear.generalized_list]
 
 **定义**：广义表（列表）是线性表的推广，记为 LS = (a₁, a₂, …, aₙ)。其中每个 aᵢ 既可以是**原子**（单个元素），也可以是**子表**（本身又是一个广义表）。广义表可以是空表（n = 0），也可以递归地嵌套。
 

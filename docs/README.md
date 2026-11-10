@@ -17,6 +17,11 @@
 | `ARCHITECTURE.md` | 系统总体设计（分层、调用链、6 步主路径 / 9 阶段检索编排、评测体系） | 理解系统结构、写论文第 3 章 |
 | `ARCHITECTURE_RETRIEVAL.md` | 检索架构总览（as-built）+ 术语表 + 模块索引 + 已知局限 | 读检索代码前 |
 | `KB_MASTER_DESIGN.md` | 知识库总册（L1/KP/L2/L3 + 边 + gap + ID + 现状） | 动知识库/入库前 |
+| `KB_CORPUS_SOURCES_CO.md` | 计组语料补充：外部来源清单、许可核实、下载目录与清洗契约（试点第 1 科） | 补语料 / 写清洗脚本前 |
+| `RAG_DIAGNOSIS_BANK_DESIGN.md` | RAG 诊断题库设计：故障分层、六层归因、反馈闭环（复用 probe_tracing） | 设计题库 / 诊断检索失败前 |
+| `RETRIEVAL_FREEZE.md` | 检索链路冻结基线 v1：参数清单、指标、变更纪律、数据约束 | 调生成效果前 / 改检索参数前 |
+| `KB_CORPUS_SOURCES_DS_OS_CN.md` | 三科语料补充：薄弱 KP 清单、公开来源、词条映射与交接约定 | 补 ds/os/cn 语料前 |
+| `KB_QUALITY_ASSESSMENT.md` | 四科语料质量评估：覆盖/深度/结构/规范/重复/自检索六维，含四个真问题与改进优先级 | 决定下一步补什么之前 |
 | `RAG_BOUNDARY_MAP.md` | RAG 边界地图（停靠点 / 数据真源 / 技术债台账 + 答辩三十秒版本） | 答辩提问 / 判断职责归属 |
 | `EDU_AGENT_STATE_DESIGN.md` | 图 State 设计方案 v5.1（三张 Schema / 字段流转 / 任务生命周期与幂等 / 并发边界） | 改 `agents/orchestration/state.py` 前 |
 | `INFRA_MIGRATION_PLAN.md` | 基础设施抽离迁移记录（`infra/` 包由来、Batch A–E，**已完成**） | 判断 `infra` / `core` 边界归属时 |

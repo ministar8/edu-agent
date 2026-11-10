@@ -249,7 +249,7 @@
 ## 多处理器与硬件多线程
 
 > section_id: basic-co-cpu-multiprocessor
-> kp_ids: []
+> kp_ids: [co.cpu.multiprocessor]
 
 **共享内存多处理器（SMP）**：即 MIMD 的多处理器系统——多个处理器共享一个主存储器与单一物理地址空间，可通过 LOAD/STORE 指令互相访问存储。
 

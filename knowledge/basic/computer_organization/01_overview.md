@@ -16,7 +16,7 @@
 ## 计算机的基本组成
 
 > section_id: basic-co-overview-organization
-> kp_ids: []
+> kp_ids: [co.overview.von_neumann]
 
 **基本思想**：硬件由运算器、控制器、存储器、输入/输出组成；软件与硬件共同完成计算任务。
 
@@ -112,7 +112,7 @@
 ## 存储单位与存储器指标
 
 > section_id: basic-co-overview-storage_unit
-> kp_ids: []
+> kp_ids: [co.storage.hierarchy]
 
 **位**：比特 bit，简写 b，表示一位二进制 0/1，是最小存储单位。
 
@@ -139,7 +139,7 @@
 ## 机器字长、指令字长与存储字长
 
 > section_id: basic-co-overview-word_length
-> kp_ids: []
+> kp_ids: [co.overview.performance]
 
 **机器字长**：计算机一次整数运算所能处理的二进制位数，一般等于通用寄存器与 ALU 的位数，决定运算精度。
 
@@ -206,7 +206,7 @@
 ## 计算机体系结构与计算机组成原理
 
 > section_id: basic-co-overview-architecture_organization
-> kp_ids: []
+> kp_ids: [co.instruction.isa]
 
 **计算机体系结构**：机器语言程序员所见到的计算机系统属性——指令系统、数据类型、寻址方式、I/O 机理等，即**软件与硬件的接口如何设计**（例如有无乘法指令）。
 

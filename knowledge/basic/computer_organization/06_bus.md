@@ -16,7 +16,7 @@
 ## 总线概述
 
 > section_id: basic-co-bus-overview
-> kp_ids: []
+> kp_ids: [co.bus.bandwidth]
 
 **定义**：多个部件共享的传送指令、数据、地址与控制信号的通道。
 

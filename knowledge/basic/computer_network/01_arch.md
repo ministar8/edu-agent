@@ -52,7 +52,7 @@
 ## 网络的组成与分类
 
 > section_id: basic-cn-arch-network-basics
-> kp_ids: []
+> kp_ids: [cn.arch.model]
 
 **定义**：
 
@@ -88,7 +88,7 @@
 ## 三种交换方式
 
 > section_id: basic-cn-arch-switching
-> kp_ids: []
+> kp_ids: [cn.arch.performance]
 
 **定义**：
 

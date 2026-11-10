@@ -15,7 +15,7 @@
 ## 数组与存储映射
 
 > section_id: basic-ds-array-storage
-> kp_ids: []
+> kp_ids: [ds.array.compressed]
 
 **基本思想**：多维下标映射到一维地址；行优先或列优先决定扫描序。
 
@@ -75,7 +75,7 @@
 ## 一维数组的地址计算
 
 > section_id: basic-ds-array-address-1d
-> kp_ids: []
+> kp_ids: [ds.array.compressed]
 
 **定义**：一维数组把同类型元素连续存放，逻辑位序与物理地址顺序一致。
 
@@ -92,7 +92,7 @@ LOC(a_i) = LOC + i × L
 ## 二维数组的行优先与列优先映射
 
 > section_id: basic-ds-array-address-2d
-> kp_ids: []
+> kp_ids: [ds.array.compressed]
 
 **定义**：二维数组可理解为「元素是一维数组的一维数组」，逻辑上是二维表，物理内存却是一维的，因此需要一条把二维下标线性化的映射规则。
 
@@ -173,7 +173,7 @@ LOC(A[i][j]) = LOC + ((i − c₁) × (d₂ − c₂ + 1) + (j − c₂)) × L
 ## 三对角（带状）矩阵的存储映射
 
 > section_id: basic-ds-array-tridiagonal-map
-> kp_ids: []
+> kp_ids: [ds.array.triangular]
 
 **定义**：三对角矩阵（又称带状矩阵）中，非零元素只集中在以主对角线为中心的 3 条对角线上，其余元素全为 0，即仅当 |i − j| ≤ 1 时 A[i][j] 才可能非零。
 

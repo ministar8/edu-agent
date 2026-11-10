@@ -63,7 +63,7 @@ ADT 抽象数据类型名 {
 ## 逻辑结构与物理结构
 
 > section_id: basic-ds-intro-logical_physical
-> kp_ids: []
+> kp_ids: [ds.linear.list]
 
 **基本思想**：逻辑结构描述「问题里怎么连」；物理结构描述「机器里怎么放」。二者可独立选择。
 

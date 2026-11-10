@@ -115,7 +115,7 @@
 ## 存储器的分类
 
 > section_id: basic-co-storage-classification
-> kp_ids: []
+> kp_ids: [co.storage.hierarchy]
 
 **按作用（层次）分**：
 
@@ -222,7 +222,7 @@
 ## 只读存储器与固态硬盘
 
 > section_id: basic-co-storage-rom
-> kp_ids: []
+> kp_ids: [co.storage.main_memory]
 
 **ROM 特点**：非易失性，断电后数据不丢失；很多 ROM 也具有随机存取特性。
 
@@ -269,7 +269,7 @@
 ## 磁盘存储器
 
 > section_id: basic-co-storage-disk
-> kp_ids: []
+> kp_ids: [co.storage.external]
 
 **定义**：外存目前主要使用**磁表面存储器**。硬盘由磁盘驱动器、磁盘控制器和盘片组成；盘片分为若干**记录面**，每面分若干**磁道**，每条磁道分若干**扇区**，扇区是磁盘读写的最小单位。
 
@@ -354,7 +354,7 @@
 ## 存储器与 CPU 的连接
 
 > section_id: basic-co-storage-cpu_memory_connection
-> kp_ids: []
+> kp_ids: [co.storage.main_memory]
 
 **定义**：单个存储芯片的**字长**（每个存储单元的数据位数）与**容量**（单元个数）有限，实际主存由多片芯片按需组合，与 CPU 的地址总线、数据总线和控制总线正确对接。扩展方式分**位扩展**、**字扩展**与**字位同时扩展**。
 
