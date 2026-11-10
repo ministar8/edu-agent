@@ -43,19 +43,41 @@ def _format(result: TraceResult) -> str:
             f"重排={result.plan.get('use_rerank')} 层={result.plan.get('retrieval_layer')}"
         )
     for snap in result.stages:
-        mark = f"rank {snap.rank} ✓" if snap.rank is not None else "缺失 ✗"
+        if snap.rank is not None:
+            score = f" ({snap.target_score:.4f})" if snap.target_score is not None else ""
+            mark = f"rank {snap.rank} ✓{score}"
+        else:
+            mark = "缺失 ✗"
         lines.append(f"    {snap.label:<18}{snap.count:>4} 条 | 目标 {mark}")
     lines.append(f"    ⇒ dropped_by = {result.dropped_by}")
     if result.rerank_note:
         lines.append(f"    ⚠ {result.rerank_note}")
 
-    # 消失点的前 3 条：看是什么把它挤掉的
+    # 消失点：展示 top-10 明细与目标分差，回答「被谁挤掉、差多少」
     for snap in result.stages:
-        if snap.rank is None and snap.top:
-            lines.append(f"    ★ 「{snap.label}」前 3 条：")
-            for item in snap.top:
-                lines.append(f"        {item}")
-            break
+        if not snap.top_detail:
+            continue
+        if snap.rank is None:
+            lines.append(f"    ★ 「{snap.label}」前 {len(snap.top_detail)} 条（目标不在其中）：")
+        elif snap.rank > len(snap.top_detail):
+            lines.append(
+                f"    ★ 「{snap.label}」目标 rank {snap.rank}（不在前 "
+                f"{len(snap.top_detail)} 条内），前 {len(snap.top_detail)} 条："
+            )
+        else:
+            continue
+        for item in snap.top_detail:
+            score = f"{item['score']:.4f}" if item["score"] is not None else "   -   "
+            lines.append(
+                f"        #{item['rank']:<2} {score}  {item['source']} :: {item['section']}"
+            )
+        last = snap.top_detail[-1]["score"]
+        if snap.target_score is not None and last is not None:
+            lines.append(
+                f"        ⇒ 目标分 {snap.target_score:.4f}，"
+                f"与前 {len(snap.top_detail)} 末位差 {snap.target_score - last:+.4f}"
+            )
+        break
     return "\n".join(lines)
 
 

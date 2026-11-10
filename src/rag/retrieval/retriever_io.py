@@ -241,6 +241,8 @@ async def _with_topup(
     allowed: list[str],
     fused: FusedEvidence,
     eligibility_where: dict | None,
+    *,
+    relax_layers: set[str] | None = None,
 ) -> FusedEvidence:
     """候选池 top-up；preferred 层与资格冲突时收敛到合规层（保证池不空）。"""
     layers = list(preferred_layers or [])
@@ -254,4 +256,10 @@ async def _with_topup(
     #   全部冲突时回退到「全部合规层」，保证池不空。生产 policy 恒一致，不影响默认行为。
     if allowed and layers and all(ly not in allowed for ly in layers):
         layers = list(allowed)
-    return await topup_preferred_layers(query, layers, fused, eligibility_where=eligibility_where)
+    return await topup_preferred_layers(
+        query,
+        layers,
+        fused,
+        eligibility_where=eligibility_where,
+        relax_layers=relax_layers,
+    )

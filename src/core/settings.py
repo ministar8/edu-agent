@@ -128,12 +128,19 @@ class Settings(BaseSettings):
     DEFAULT_MODEL: str = ""
     AVAILABLE_MODELS: set[str] = set()
 
+    # ── 本地服务代理排除 ──────
+    # 开发机常注入 HTTP_PROXY（公司代理 / 抓包工具）。httpx 默认 trust_env=True，
+    # 会把发往 localhost:11435 的请求也送进代理，代理无法处理本地地址 → 502。
+    # 这里声明成配置项并在模块底部导出到 os.environ，httpx 才读得到
+    # （pydantic-settings 读 dotenv 不写回环境，同 METRICS_SAMPLE_EVERY 的手法）。
+    NO_PROXY: str = "localhost,127.0.0.1,::1"
+
     # ── Embedding（本地 TEI bge-m3 / 远程 OpenAI 兼容 API）──────
     EMBEDDING_API_KEY: SecretStr | None = None
     EMBEDDING_API_BASE: Annotated[str, BeforeValidator(check_str_is_http)] = (
         "http://localhost:11435"
     )
-    EMBEDDING_MODEL: str = "BAAI/bge-m3"
+    EMBEDDING_MODEL: str = "/data/bge-m3"
     EMBEDDING_DIM: int = 1024
     # 单次请求最多几条文本。**换服务商时必须跟着改**：
     #   TEI 可到 64（本项目保守取 16），阿里云 text-embedding-v4 硬上限 10
@@ -459,3 +466,11 @@ settings.SQLITE_STORE_PATH = _resolve_project_path(settings.SQLITE_STORE_PATH)
 # 而 pydantic-settings 读 dotenv 时不会写回 `os.environ` —— 不导出的话
 # `.env.example` 里那行 `METRICS_SAMPLE_EVERY` 就是死的。同一手法见 `export_langsmith_env`。
 os.environ["METRICS_SAMPLE_EVERY"] = str(settings.METRICS_SAMPLE_EVERY)
+
+# ★ 本地服务排除代理同样要导出：httpx 默认 trust_env=True，只读 os.environ。
+# 开发机注入的 HTTP_PROXY 会把发往 localhost:11435/11436 的请求送进代理，
+# 代理无法处理本地地址 → 502（TEI 日志里连请求都看不到）。
+# 大小写都写：httpx 读 `NO_PROXY`，部分库只认小写 `no_proxy`。
+if settings.NO_PROXY:
+    os.environ["NO_PROXY"] = settings.NO_PROXY
+    os.environ["no_proxy"] = settings.NO_PROXY

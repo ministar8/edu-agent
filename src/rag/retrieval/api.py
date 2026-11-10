@@ -35,6 +35,38 @@ class EvidenceBundle(BaseModel):
     verdict: VerificationResult
 
 
+# 408 计算机组成原理范围外的主题词。
+# ★ 为什么用词表而不是分数阈值：实测 4 道边界题中，GPU 题 best_rel=0.600、
+#   RISC-V 题 top_score=0.545，均高于部分正常题；而正常题「同步/异步场景」
+#   只有 0.015 —— 任何分数阈值都会误杀后者。词表是目前唯一零误伤的信号。
+_OUT_OF_SCOPE_TERMS: tuple[str, ...] = (
+    "量子计算",
+    "量子比特",
+    "qubit",
+    "gpu",
+    "显卡",
+    "cuda",
+    "tpu",
+    "npu",
+    "区块链",
+    "比特币",
+    "深度学习",
+    "神经网络",
+    "transformer",
+    "大模型",
+    "存算一体",
+    "类脑芯片",
+    "向量扩展",
+    "向量指令集",
+)
+
+
+def is_out_of_scope(query: str) -> bool:
+    """查询是否明确超出 408 计组知识范围（用于拒答，不参与排序）。"""
+    text = (query or "").lower()
+    return any(term in text for term in _OUT_OF_SCOPE_TERMS)
+
+
 async def retrieve_for_task(
     query: str,
     *,
@@ -74,4 +106,10 @@ async def retrieve_for_task(
     )
     fused = finalize_with_layer_ranking(fused, policy, keep=k)
     fused, release = apply_evidence_policy(fused, policy)
+    if is_out_of_scope(query):
+        # 域外问题：清空证据包，让下游按 status=empty 回「知识库无相关内容」。
+        # 只作用于产品路径；测量路径（aretrieve_evidence_raw）不受影响，
+        # 否则门禁/探针会看不到真实检索结果。
+        fused.text_evidences = []
+        fused.final_context = ""
     return EvidenceBundle(pack=fused, release=release, verdict=verdict)

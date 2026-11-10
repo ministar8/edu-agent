@@ -118,10 +118,28 @@ TEI **不在 `compose.yaml`** 里 —— 它是独立外部依赖，与 `agent_s
 | `tei-embedding` | **11435→80** | `BAAI/bge-m3` | `--model-id /data/bge-m3`，挂载本地权重目录 |
 | `tei-rerank` | **11436→80** | `BAAI/bge-reranker-v2-m3` | `--model-id /data/bge-reranker-v2-m3 --dtype float16 --max-batch-tokens 2048` |
 
-- 镜像：`ghcr.io/huggingface/text-embeddings-inference:89-1.7`，`--gpus all`。
-- 本地权重：`D:\models\Embedding\bge-m3` → `/data/bge-m3`，`D:\models\Reranker\bge-reranker-v2-m3` → `/data/bge-reranker-v2-m3`（可用脚本参数覆盖）；无本地目录时回退 HuggingFace 模型 ID。
+- 镜像：`ghcr.io/huggingface/text-embeddings-inference:89-1.9`，`--gpus all`。
+- 本地权重：`D:\model\Embedding` → `/data/bge-m3`，`D:\model\Reranker` → `/data/bge-reranker-v2-m3`（可用脚本参数覆盖）；无本地目录时回退 HuggingFace 模型 ID。
 - 容器名是 **`tei-rerank`**，不是 `tei-reranker`。`restart=unless-stopped`。
 - 端口必须与 `.env` 的 `EMBEDDING_API_BASE` / `RERANK_LOCAL_URL` 一致（默认 `http://localhost:11435` / `http://localhost:11436`）。
+
+**健康检查**（2026-11-10 起由 `tei_deploy.ps1` 写入）：
+
+| 参数 | 值 | 说明 |
+|---|---|---|
+| `--health-cmd` | `curl -fsS -m 4 http://localhost:80/health` | 容器内自带 curl |
+| `--health-interval` | 30s | 探测间隔 |
+| `--health-retries` | 3 | 连续 3 次失败才判 unhealthy |
+| `--health-start-period` | 180s | 模型加载期，期间失败不计入 retries |
+
+存在的理由：`restart=unless-stopped` **只在进程退出时**重启。进程卡死（CUDA 死锁、
+队列打满、backend 崩了但 HTTP 层还在）时容器仍是 `Up`，服务却不可用——2026-11-06
+出现过这种状态。有 healthcheck 后 `docker ps` 会显示 `unhealthy`，可据此告警。
+
+```powershell
+docker ps --filter "name=tei" --format "{{.Names}}\t{{.Status}}"   # 看 healthy/unhealthy
+docker inspect tei-embedding --format '{{json .State.Health}}'      # 看最近几次探测结果
+```
 
 启动后模型加载约 **30~60s**。**`/health` 返回 200 ≠ 模型已就绪**，以 `scripts/ops/tei_ready.py` 为准。
 

@@ -172,7 +172,9 @@ class OpenAICompatibleEmbeddings(BaseModel, Embeddings):
 
     api_key: str = ""
     base_url: str = "http://localhost:11435"
-    model: str = "BAAI/bge-m3"
+    # 必须与 TEI 的 `--model-id` 一致（容器内路径）。写 HF 仓库名会让 TEI 每个请求
+    # 报 WARN「model has not been found」，功能可 fallback，但多一次比对与日志开销。
+    model: str = "/data/bge-m3"
 
     model_config = {"arbitrary_types_allowed": True}
 

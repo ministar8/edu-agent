@@ -103,3 +103,14 @@ docker compose up --build                # 容器化启动
 - **Windows 下**：`run_service.py` 会把事件循环切到 `WindowsSelectorEventLoopPolicy`（异步 DB 驱动不兼容 Proactor）。
 - **检索质量门禁**：改动检索链（阈值、RRF 权重、切分策略、去重、集合路由）后，必须跑 `evaluation.gates.retrieval_gate`，与 `evals/baselines/retrieval_baseline.json` 对比，任一指标退化即失败。
 - **临时索引建库**：本机 `%TEMP%`（`C:\Users\star\AppData\Local\Temp`）**不可写**，SQLite 建库/压实要写临时文件，`retrieval_gate` / `probe_gate` 建临时索引前须先设 `export TMPDIR=$PWD/data/tmp TEMP=... TMP=... SQLITE_TMPDIR=$PWD/data/tmp`。
+- **批量改 Markdown 结构一律用行级处理**，不要用 `re.split` + `"".join(parts)` 或 `re.sub` 重组整篇。
+  原因：`re.split(r"^(#{2,3})\s*(.+)$", text)` 的两个捕获组**不含** `\s*` 吃掉的空格，
+  `join` 后 `## 标题` 会静默变成 `##标题`；而 `basic.py` 的解析正则是 `^(## .+)$`（**要求空格**），
+  这些节会**完全不被解析**，库里只剩历史 chunk。2026-11-10 一天内两次踩中：
+  一次让 `basic.build` 的 chunks 从 465 掉到 281，一次让 13 个节的 `kp_ids` 整行丢失。
+  正确写法是逐行判断、逐行写回：
+  `for ln in lines: m = re.match(r"^(#{2,3})([^#\s])", ln); if m: ln = m.group(1) + " " + ln[len(m.group(1)):]`。
+  插入元数据同理——定位到 `> section_id:` 那一行，检查下一行是否已是 `> kp_ids:`，再决定插入还是替换。
+- **入库前检查标题格式**：`grep -rnE "^#{2,3}[^#[:space:]]" knowledge/`，有命中就先修再入库。
+  这类问题**不会让门禁变红**（指标只反映库里的内容，不反映文件），只能靠静态检查发现。
+  同源教训见 `docs/KB_QUALITY_ASSESSMENT.md` 附录 I / J。

@@ -55,6 +55,25 @@ def _existing_layer_pool(fused: FusedEvidence) -> set[str]:
     }
 
 
+def _passes_topup_gate(
+    query: str,
+    ev: TextEvidence,
+    score: float,
+    rel: float,
+    *,
+    relax: bool,
+) -> bool:
+    """top-up 主题门：默认要求 topic_relevance ≥ 0.25。
+
+    ``relax``（verify/explain 的 L3 层）额外接受「向量分高 + 主题分中等」的真题：
+    这类查询是概括性的（如「进程状态与转换考过哪些真题」），题干词汇重叠天然低，
+    但向量相似度仍高。只放宽单侧仍会拒绝双低项（错域），保留原门的作用。
+    """
+    if is_topic_relevant(query, ev.content, ev.metadata, min_score=0.25):
+        return True
+    return relax and rel >= 0.15 and score >= 0.5
+
+
 async def _collect_topup_candidates(
     query: str,
     missing: list[str],
@@ -62,8 +81,10 @@ async def _collect_topup_candidates(
     *,
     per_layer: int,
     eligibility_where: dict | None,
+    relax_layers: set[str] | None = None,
 ) -> list[TextEvidence]:
     """对每个缺口层逐集合定向召回，滤掉已存在/错域项，返回带 `topic_relevance` 的候选。"""
+    relax = set(relax_layers or ())
     from infra.vectorstore import get_vector_store_manager
     from rag.retrieval.policy_filter import merge_where_filters
 
@@ -87,7 +108,9 @@ async def _collect_topup_candidates(
                     continue
                 # ★ 主题门：错域 top-up 直接丢弃（哈夫曼≠CSMA）
                 rel = topic_relevance_score(query, ev.content, ev.metadata)
-                if not is_topic_relevant(query, ev.content, ev.metadata, min_score=0.25):
+                if not _passes_topup_gate(
+                    query, ev, float(ev.score or 0.0), rel, relax=layer in relax
+                ):
                     logger.debug(
                         "topup reject off-topic %s rel=%.2f %s",
                         key,
@@ -130,6 +153,7 @@ async def topup_preferred_layers(
     per_layer: int = 2,
     max_add: int = 4,
     eligibility_where: dict | None = None,
+    relax_layers: set[str] | None = None,
 ) -> FusedEvidence:
     """preferred 层缺口补齐（不是无条件灌池）。
 
@@ -153,7 +177,12 @@ async def topup_preferred_layers(
 
     existing_ids = {_evidence_key(e) for e in (fused.text_evidences or [])}
     candidates = await _collect_topup_candidates(
-        query, missing, existing_ids, per_layer=per_layer, eligibility_where=eligibility_where
+        query,
+        missing,
+        existing_ids,
+        per_layer=per_layer,
+        eligibility_where=eligibility_where,
+        relax_layers=relax_layers,
     )
     if not candidates:
         return fused

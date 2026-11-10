@@ -7,6 +7,8 @@
 
 from __future__ import annotations
 
+import logging
+import time
 from typing import Any
 
 from langchain_core.tools import tool
@@ -15,6 +17,9 @@ from agents.runtime.tools._payload import build_retrieval_result, retrieval_erro
 from agents.runtime.tools._sinks import docs_sink, stage_sink
 from rag.retrieval.api import retrieve_for_task
 from rag.retrieval.query_classifier import TEXT_ONLY_DEPTH, RetrievalDepth
+from schema.evidence import RetrievalResult
+
+logger = logging.getLogger(__name__)
 
 # 检索工具共用契约说明（拼进各工具 docstring，供模型理解返回值）
 _EVIDENCE_PAYLOAD_NOTE = (
@@ -36,6 +41,49 @@ def resolve_context_mode(context_mode: str | None) -> str | None:
         return None
 
 
+def _record_retrieval_snapshot(
+    result: RetrievalResult,
+    *,
+    task_mode: str | None,
+    duration_ms: float,
+) -> None:
+    """线上检索埋点：把一次工具调用的检索结局写入 ``rag_metrics.jsonl``。
+
+    只写轻量摘要（不含正文），供「用户回答记录 → 检索归因」按 ``thread_id`` 关联。
+    埋点失败一律吞掉 —— 诊断不得影响问答主流程。
+    """
+    try:
+        from infra.metrics import metrics
+        from memory.remember import thread_id_from_config
+
+        top = result.docs[0] if result.docs else None
+        kp_ids: list[str] = []
+        for doc in result.docs:
+            kp_ids.extend(doc.knowledge_points or [])
+        metrics.emit(
+            event="retrieval_snapshot",
+            stage="retrieval",
+            status=result.status,
+            duration_ms=round(duration_ms, 3),
+            tags={
+                "thread_id": thread_id_from_config(None),
+                "task_mode": task_mode or "",
+                "query": (result.query or "")[:120],
+                "top1_source": (top.source if top else "")[:120],
+                "top1_section": (top.section_path if top else "")[:120],
+                "verification": result.verification,
+            },
+            values={
+                "evidence_count": len(result.docs),
+                "top1_score": round(float(top.score), 4) if top else None,
+                "kp_ids": sorted(set(kp_ids)),
+                "source_count": len(result.sources),
+            },
+        )
+    except Exception:  # noqa: BLE001
+        logger.debug("retrieval snapshot 写入失败", exc_info=True)
+
+
 async def retrieve_payload(
     query: str,
     *,
@@ -54,6 +102,7 @@ async def retrieve_payload(
     """
     # 多轮上下文（LangGraph / Store / ContextVar）
     context_mode = resolve_context_mode(context_mode)
+    started = time.perf_counter()
 
     try:
         bundle = await retrieve_for_task(
@@ -69,6 +118,11 @@ async def retrieve_payload(
         return retrieval_error_payload(query, e)
 
     result = build_retrieval_result(query=query, fused=bundle.pack, verification=bundle.verdict)
+    _record_retrieval_snapshot(
+        result,
+        task_mode=task_mode,
+        duration_ms=(time.perf_counter() - started) * 1000,
+    )
     # 引用溯源：把来源文档下发到前端（拿不到 stream writer 时是 no-op）
     emit_docs = docs_sink()
     if emit_docs is not None:

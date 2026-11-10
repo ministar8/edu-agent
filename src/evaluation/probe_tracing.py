@@ -111,6 +111,11 @@ class StageSnapshot:
     count: int
     rank: int | None  # 目标在快照中的 1-based 排名；None = 不在
     top: list[str] = field(default_factory=list)
+    # ★ 细粒度快照（2026-11-09）：top-10 的 chunk 级明细（含分数）。
+    #   只有 `top` 字符串时，目标被挤掉后无法回答「被谁挤掉、差多少分」。
+    top_detail: list[dict[str, Any]] = field(default_factory=list)
+    # 目标在该阶段的原始分数（None = 不在该阶段，或该阶段没有分数）
+    target_score: float | None = None
 
 
 @dataclass
@@ -134,7 +139,15 @@ class TraceResult:
             "plan": self.plan,
             "rerank_note": self.rerank_note,
             "stages": [
-                {"key": s.key, "label": s.label, "count": s.count, "rank": s.rank, "top": s.top}
+                {
+                    "key": s.key,
+                    "label": s.label,
+                    "count": s.count,
+                    "rank": s.rank,
+                    "target_score": s.target_score,
+                    "top": s.top,
+                    "top_detail": s.top_detail,
+                }
                 for s in self.stages
             ],
         }
@@ -172,18 +185,36 @@ def load_probes(path: str | Path = DEFAULT_PROBE_PATH, limit: int | None = None)
 # ── 快照抓取 ──────────────────────────────────────────
 
 
-def _extract(key: str, out: Any) -> list[Document]:
-    """把各阶段的返回值统一成 ``list[Document]``。"""
+def _doc_score(doc: Document) -> float | None:
+    """从 metadata 取该阶段可用的分数（rerank 优先，其次通用 score）。"""
+    meta = doc.metadata or {}
+    for key in ("rerank_score", "score", "rrf_score", "similarity"):
+        value = meta.get(key)
+        if value is None:
+            continue
+        try:
+            return float(value)
+        except (TypeError, ValueError):
+            continue
+    return None
+
+
+def _extract(key: str, out: Any) -> list[tuple[Document, float | None]]:
+    """把各阶段的返回值统一成 ``list[(Document, score)]``。
+
+    ★ 保留 score（2026-11-09）：此前只取 Document，快照无法比较
+    「目标与竞争者的分差」，也判断不了阈值边界。
+    """
     if key in ("recall", "section_dedup"):
         # list[tuple[Document, float]]
-        return [doc for doc, _score in out]
+        return [(doc, float(score)) for doc, score in out]
     if key == "rrf_threshold":
         # (filtered, len(deduped), len(filtered))
-        return list(out[0])
+        return [(doc, _doc_score(doc)) for doc in out[0]]
     if key == "final":
         # _WindowOutcome(docs=..., elapsed_ms=...)
-        return list(out.docs)
-    return list(out)
+        return [(doc, _doc_score(doc)) for doc in out.docs]
+    return [(doc, _doc_score(doc)) for doc in out]
 
 
 class _StagePatcher:
@@ -327,21 +358,46 @@ def _capture() -> Iterator[tuple[list[tuple[str, Any]], dict[str, Any]]]:
         patcher.restore()
 
 
-def _rank(docs: list[Document], probe: Probe) -> int | None:
-    for index, doc in enumerate(docs, 1):
+def _rank(pairs: list[tuple[Document, float | None]], probe: Probe) -> int | None:
+    for index, (doc, _score) in enumerate(pairs, 1):
         if probe.matches(doc):
             return index
     return None
 
 
-def _summarize(doc: Document, width: int = 46) -> str:
+def _target_score(pairs: list[tuple[Document, float | None]], probe: Probe) -> float | None:
+    """目标在该阶段的原始分数；不在该阶段或无分数时返回 None。"""
+    for doc, score in pairs:
+        if probe.matches(doc):
+            return None if score is None else round(float(score), 4)
+    return None
+
+
+def _section_of(doc: Document, width: int = 46) -> str:
     meta = doc.metadata or {}
-    source = str(meta.get("source_file") or meta.get("source") or "?")
     section = str(meta.get("section.path") or "")
     section = section.rsplit(">", 1)[-1].strip() if ">" in section else section
-    score = meta.get("rerank_score")
-    prefix = f"{float(score):.4f}  " if score else "        "
-    return f"{prefix}{source} :: {section[:width]}"
+    return section[:width]
+
+
+def _summarize(doc: Document, score: float | None = None, width: int = 46) -> str:
+    meta = doc.metadata or {}
+    source = str(meta.get("source_file") or meta.get("source") or "?")
+    value = score if score is not None else _doc_score(doc)
+    prefix = f"{float(value):.4f}  " if value is not None else "        "
+    return f"{prefix}{source} :: {_section_of(doc, width)}"
+
+
+def _detail(rank: int, doc: Document, score: float | None) -> dict[str, Any]:
+    """单条候选的细粒度明细（供「谁挤掉了目标」分析）。"""
+    meta = doc.metadata or {}
+    return {
+        "rank": rank,
+        "chunk_id": str(meta.get("chunk_id") or ""),
+        "source": str(meta.get("source_file") or meta.get("source") or ""),
+        "section": _section_of(doc),
+        "score": None if score is None else round(float(score), 4),
+    }
 
 
 def _resolve_drop_reason(stages: list[StageSnapshot]) -> str:
@@ -365,23 +421,25 @@ async def trace_probe(probe: Probe, *, k: int = 5, use_rerank: bool = True) -> T
 
     # 同一阶段可能被调用多次（HyDE 会再走一遍召回与重排）——取**首次**，
     # 因为主链路的顺序就是首次出现的那一轮。
-    first: dict[str, list[Document]] = {}
-    for key, docs in events:
-        first.setdefault(key, docs)
+    first: dict[str, list[tuple[Document, float | None]]] = {}
+    for key, pairs in events:
+        first.setdefault(key, pairs)
 
     stages: list[StageSnapshot] = []
     for key, label, _attr in _STAGES:
-        docs = first.get(key)
-        if docs is None:
+        pairs = first.get(key)
+        if pairs is None:
             continue
-        rank = _rank(docs, probe)
         stages.append(
             StageSnapshot(
                 key=key,
                 label=label,
-                count=len(docs),
-                rank=rank,
-                top=[_summarize(d) for d in docs[:3]],
+                count=len(pairs),
+                rank=_rank(pairs, probe),
+                top=[_summarize(d, s) for d, s in pairs[:3]],
+                # top-10 明细：目标被挤掉时，前 10 条就是「谁挤掉了它」
+                top_detail=[_detail(i, d, s) for i, (d, s) in enumerate(pairs[:10], 1)],
+                target_score=_target_score(pairs, probe),
             )
         )
 
@@ -390,7 +448,7 @@ async def trace_probe(probe: Probe, *, k: int = 5, use_rerank: bool = True) -> T
     if sum(1 for key, _ in events if key == "recall") > 1:
         note = "召回被调用多次（HyDE 触发），快照取首轮；结论可能不完整"
     elif first.get("rerank_topn") and not any(
-        (d.metadata or {}).get("rerank_score") for d in first["rerank_topn"]
+        (d.metadata or {}).get("rerank_score") for d, _s in first["rerank_topn"]
     ):
         rerank_scored = False
         note = (

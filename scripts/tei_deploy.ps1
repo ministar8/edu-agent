@@ -8,11 +8,12 @@
 # 校验用 scripts/ops/tei_ready.py（走项目调用路径），不要手写 curl。
 
 param(
-    [string]$EmbeddingModelPath = 'D:\models\Embedding\bge-m3',
-    [string]$RerankerModelPath = 'D:\models\Reranker\bge-reranker-v2-m3',
+    # 默认值与现网容器对齐（2026-11-10 核对 docker inspect）
+    [string]$EmbeddingModelPath = 'D:\model\Embedding',
+    [string]$RerankerModelPath = 'D:\model\Reranker',
     [string]$EmbeddingModelId = 'BAAI/bge-m3',
     [string]$RerankerModelId = 'BAAI/bge-reranker-v2-m3',
-    [string]$Image = 'ghcr.io/huggingface/text-embeddings-inference:89-1.7',
+    [string]$Image = 'ghcr.io/huggingface/text-embeddings-inference:89-1.9',
     [int]$EmbeddingPort = 11435,
     [int]$RerankerPort = 11436,
     [switch]$Stop,
@@ -59,7 +60,18 @@ function Start-TeiContainer {
         '--name', $Name,
         '--gpus', 'all',
         '-p', ($Port.ToString() + ':80'),
-        '--restart', 'unless-stopped'
+        '--restart', 'unless-stopped',
+        # 健康检查：`--restart unless-stopped` 只在**进程退出**时重启。进程卡死
+        # （CUDA 死锁、队列打满、backend 崩了但 HTTP 层还在）时容器依然 Up，
+        # 但服务不可用 —— 2026-11-06 出现过这种状态。有 healthcheck 后
+        # `docker ps` 会显示 unhealthy，能第一时间发现，而不是等调用方报 502。
+        # 注意：/health 返回 200 只代表 HTTP 层活着；模型是否加载完成由
+        # start-period（180s）兜住，期间失败不计入 retries。
+        '--health-cmd', 'curl -fsS -m 4 http://localhost:80/health',
+        '--health-interval', '30s',
+        '--health-timeout', '5s',
+        '--health-retries', '3',
+        '--health-start-period', '180s'
     )
     if ($MountSource) {
         if (-not (Test-Path $MountSource)) {

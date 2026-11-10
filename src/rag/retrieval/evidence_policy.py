@@ -171,6 +171,61 @@ def _split_pool_by_policy(
     return main_items, legacy_items, 0
 
 
+# 层保底：verify 的语义是「查真题」，L3 至少保留 N 条，避免被同权提权的 L2 高分挤掉。
+# 只声明 verify —— learn/practice 本就禁止 exams，grade 的 preferred[0] 不是 exams，
+# 都不该被保底改变既有排序。
+_LAYER_FLOOR: dict[str, dict[str, int]] = {"verify": {"exams": 1}}
+
+
+def _apply_layer_floor(
+    pack: list[TextEvidence],
+    main_items: list[TextEvidence],
+    policy: TaskPolicy,
+    keep: int,
+) -> list[TextEvidence]:
+    """保证指定语义层至少有 floor 条进入 pack。
+
+    不足时优先替换 pack 末尾的非目标层条目；pack 未满则直接追加。
+    候选池里没有该层条目时不做任何事（不造证据）。
+    """
+    floors = _LAYER_FLOOR.get(str(policy.task_mode), {})
+    if not floors or keep <= 0:
+        return pack
+
+    out = list(pack)
+    seen = {str(_meta(ev).get("chunk_id") or "") for ev in out}
+    for layer, floor in floors.items():
+        have = sum(1 for ev in out if semantic_layer(ev) == layer)
+        if have >= floor:
+            continue
+        pool = sorted(
+            (ev for ev in main_items if semantic_layer(ev) == layer),
+            key=_evidence_score,
+            reverse=True,
+        )
+        for ev in pool:
+            if have >= floor:
+                break
+            cid = str(_meta(ev).get("chunk_id") or "")
+            if cid and cid in seen:
+                continue
+            if len(out) < keep:
+                out.append(ev)
+            else:
+                # 从末尾替换一个非目标层条目，保住目标层的最低席位
+                slot = next(
+                    (i for i in range(len(out) - 1, -1, -1) if semantic_layer(out[i]) != layer),
+                    None,
+                )
+                if slot is None:
+                    break
+                out[slot] = ev
+            if cid:
+                seen.add(cid)
+            have += 1
+    return out
+
+
 def _rank_and_truncate(
     fused: FusedEvidence,
     policy: TaskPolicy,
@@ -178,14 +233,14 @@ def _rank_and_truncate(
     keep: int,
     boost: float,
 ) -> list[TextEvidence]:
-    """在主池上做层偏好排序并截断到 keep。"""
+    """在主池上做层偏好排序、截断到 keep，再施加层保底。"""
     filtered = fused.model_copy(deep=True)
     filtered.text_evidences = main_items
     ranked = apply_layer_ranking(filtered, policy, boost=boost)
     pack = list(ranked.text_evidences or [])
     if keep > 0 and len(pack) > keep:
         pack = pack[:keep]
-    return pack
+    return _apply_layer_floor(pack, main_items, policy, keep)
 
 
 def _sufficiency_refill(

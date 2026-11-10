@@ -285,8 +285,16 @@ async def aretrieve_evidence_raw(
         query, collection_name, k, score_threshold, use_rerank, filter, max_tokens, depth, on_stage
     )
 
+    # verify/explain 的首选层是 exams：放宽 L3 的 top-up 主题门，避免概括性查询
+    # 因题干词汇不重叠而漏掉真题（见 layer_recall._passes_topup_gate）。
+    relax_layers = {"exams"} if preferred_layers and preferred_layers[0] == "exams" else None
     fused = await _with_topup(
-        query, preferred_layers, allowed, await aretrieve_evidence(**current_kwargs), filter
+        query,
+        preferred_layers,
+        allowed,
+        await aretrieve_evidence(**current_kwargs),
+        filter,
+        relax_layers=relax_layers,
     )
     return await _finalize_evidence(
         fused,
