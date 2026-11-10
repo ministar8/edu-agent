@@ -19,6 +19,7 @@
 | `KB_MASTER_DESIGN.md` | 知识库总册（L1/KP/L2/L3 + 边 + gap + ID + 现状） | 动知识库/入库前 |
 | `KB_CORPUS_SOURCES_CO.md` | 计组语料补充：外部来源清单、许可核实、下载目录与清洗契约（试点第 1 科） | 补语料 / 写清洗脚本前 |
 | `RAG_DIAGNOSIS_BANK_DESIGN.md` | RAG 诊断题库设计：故障分层、六层归因、反馈闭环（复用 probe_tracing） | 设计题库 / 诊断检索失败前 |
+| `RAG_STAGE_DIAGNOSIS.md` | RAG 阶段归因：可执行口径、七级失败标签、当前 50 题漏斗与瓶颈结论 | 定位「召回 / 融合 / 重排 / 出包」哪一层丢了目标 |
 | `RETRIEVAL_FREEZE.md` | 检索链路冻结基线 v1：参数清单、指标、变更纪律、数据约束 | 调生成效果前 / 改检索参数前 |
 | `KB_CORPUS_SOURCES_DS_OS_CN.md` | 三科语料补充：薄弱 KP 清单、公开来源、词条映射与交接约定 | 补 ds/os/cn 语料前 |
 | `KB_QUALITY_ASSESSMENT.md` | 四科语料质量评估：覆盖/深度/结构/规范/重复/自检索六维，含四个真问题与改进优先级 | 决定下一步补什么之前 |
