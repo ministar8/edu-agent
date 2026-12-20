@@ -207,3 +207,39 @@ docker compose up --build      # 构建并启动 agent_service（http://127.0.0.
 ```bash
 langgraph dev                  # 打开 Studio 调试 agent 图（teaching_graph）
 ```
+
+---
+
+## 新版 Agent 模块（`src/agent/` · A2A + MCP + MySQL `edu`）
+
+原有 `src/agents/`、`src/service/`、`src/memory/`、`src/db/` 已替换为位于 `src/agent/` 的 **A2A + MCP + Planning/ReAct** 考研 408 辅导架构（RAG 仍位于 `src/rag/`，待后续接入）：
+
+- **主控与入口**：`src/agent/api_server.py`（`8080`）、`src/agent/chat_service.py`、`src/agent/main_prompts.py`、`src/agent/memory.py`、`src/agent/config.py`
+- **A2A 子代理**（`src/agent/a2a_server/`）：`concept_server.py`（`5005`）、`problem_server.py`（`5006`）、`coach_server.py`（`5007`）
+- **MCP 工具服务**（`src/agent/mcp_server/`）：`mcp_problem_server.py`（`8001`，含 IEEE 754/补码/CIDR/Cache 确定性计算与题库批改）、`mcp_concept_server.py`（`8002`）、`mcp_coach_server.py`（`8003`，含错题 SM-2/掌握度/复习计划）
+- **数据库建表**：`sql/create_edu_tables.sql`（MySQL 8.0 `edu` 库，13 张表，已对齐 `knowledge/knowledge_points/*.jsonl` 的 `kp_id` 与真题 `YYYY-QN`）
+- **前端**：`static/index.html`（Markdown + KaTeX + 代码高亮 + 多会话 + 考生画像）
+
+### 启动新版 Agent
+
+```bash
+# 1. 在 MySQL 中执行 sql/create_edu_tables.sql，并在 .env 配置 MYSQL_* 与 DASHSCOPE_API_KEY
+# 2. 依次启动 3 个 MCP 服务
+python src/agent/mcp_server/mcp_problem_server.py
+python src/agent/mcp_server/mcp_concept_server.py
+python src/agent/mcp_server/mcp_coach_server.py
+
+# 3. 依次启动 3 个 A2A 子代理
+python src/agent/a2a_server/concept_server.py
+python src/agent/a2a_server/problem_server.py
+python src/agent/a2a_server/coach_server.py
+
+# 4. 启动 FastAPI 入口并访问 http://127.0.0.1:8080
+python src/agent/api_server.py
+```
+
+### 运行 Agent 单元测试
+
+```bash
+python -m unittest tests.test_edu_tools -v
+```

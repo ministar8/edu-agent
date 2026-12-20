@@ -136,6 +136,24 @@ COLLECTION_KEYWORDS: dict[str, tuple[str, ...]] = {
         "co",
         "i/o",
         "io",
+        # ★ 2026-11-10 阶段归因实测（见 `docs/RAG_STAGE_DIAGNOSIS.md` §4.1）：
+        #   co-L3-005「同步定时和异步定时分别适合什么场景」与 co-L3-008
+        #   「LRU 和 FIFO 在什么访问序列下差别最大」都是 `not_recalled`，两题 recall
+        #   池 top-10 分别有 10、9 条来自 operating_system。根因**不是语料缺失**：
+        #   `_infer_subject_collections` 命中「同步」/「lru」后只返回
+        #   `['operating_system']` ⇒ CO 集合压根没被检索，目标 chunk 连进池机会都没有。
+        #   两类错分开处置：
+        #   ① 同形异义（总线定时 vs 进程同步）⇒ 只收**精确词形**，绝不收裸「同步」，
+        #      否则「进程同步和互斥有什么区别」也会被拉进 CO；
+        #   ② 跨科共用术语（Cache 替换 / 页面置换都讲 LRU、FIFO）⇒ 照本表既有先例
+        #      （段页式 / 虚拟存储器 / 磁盘两科都收）两边都登记，由排序决定谁在前。
+        "同步定时",
+        "异步定时",
+        "总线定时",
+        "总线握手",
+        "lru",
+        "fifo",
+        "替换算法",
     ),
     "operating_system": (
         "操作系统",

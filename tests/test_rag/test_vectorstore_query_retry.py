@@ -47,19 +47,3 @@ def test_raises_last_error_after_all_attempts() -> None:
         )
     assert errors == [(1, "permanent"), (2, "permanent")]
 
-
-def test_health_exposes_query_failure_snapshot(monkeypatch: pytest.MonkeyPatch) -> None:
-    from infra import vectorstore as vs
-    from service import health
-
-    class _Manager:
-        query_failures = ["data_structure: TimeoutError", "exams: RuntimeError"]
-
-    monkeypatch.setattr(vs, "_vector_store_manager", _Manager(), raising=False)
-    assert health._query_failure_snapshot() == {
-        "total": 2,
-        "recent": ["data_structure: TimeoutError", "exams: RuntimeError"],
-    }
-
-    monkeypatch.setattr(vs, "_vector_store_manager", None, raising=False)
-    assert health._query_failure_snapshot() == {"total": 0, "recent": []}

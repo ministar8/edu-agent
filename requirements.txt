@@ -1,0 +1,22 @@
+# Web & API
+fastapi==0.116.1
+uvicorn==0.35.0
+pydantic==2.11.7
+sse-starlette==3.0.2
+httpx==0.28.1
+
+# Config & Utils
+python-dotenv==1.1.1
+pytz==2025.2
+requests==2.32.4
+
+# Agent / A2A / MCP / LLM
+python-a2a==0.5.4
+mcp==1.18.0
+langchain==0.3.26
+langchain-core==0.3.72
+langchain-openai==0.3.28
+openai==1.97.1
+
+# Storage
+mysql-connector-python==9.4.0

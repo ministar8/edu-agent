@@ -1,165 +1,676 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="description" content="408 考研智能教学辅导：知识点讲解、智能出题与答案批改，回答均标注教材出处。">
-  <title>智能教育辅助平台</title>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>edu · 考研 408 智能辅导系统</title>
+    <!-- Markdown / 代码高亮 / LaTeX 公式（离线时自动降级为纯文本安全渲染） -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/highlight.js@11.10.0/styles/github-dark.min.css">
+    <script defer src="https://cdn.jsdelivr.net/npm/marked@14.1.2/marked.min.js"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/highlight.js@11.10.0/lib/highlight.min.js"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
+    <style>
+        :root {
+            --bg: #0f1419;
+            --panel: #161d26;
+            --card: #1d2633;
+            --border: #283546;
+            --text: #e6edf3;
+            --muted: #8b9bb0;
+            --accent: #4f8cff;
+            --accent-hover: #3b76e8;
+            --ok: #2ecc71;
+            --danger: #ef5350;
+            --warn: #f59e0b;
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            height: 100vh;
+            display: flex;
+            overflow: hidden;
+        }
 
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/style.css">
-  <!-- 主题需在首次绘制前落到 <html>，否则会闪一下浅色 -->
-  <script src="/theme.js"></script>
+        /* 侧边栏 */
+        .sidebar {
+            width: 310px;
+            background: var(--panel);
+            border-right: 1px solid var(--border);
+            display: flex;
+            flex-direction: column;
+            overflow-y: auto;
+            padding: 16px;
+            gap: 16px;
+        }
+        .brand {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding-bottom: 12px;
+            border-bottom: 1px solid var(--border);
+        }
+        .brand h1 { font-size: 18px; font-weight: 700; letter-spacing: 0.3px; }
+        .brand span { font-size: 11px; color: var(--accent); background: rgba(79,140,255,0.14); padding: 2px 8px; border-radius: 999px; }
+
+        .section-title {
+            font-size: 12px;
+            font-weight: 600;
+            color: var(--muted);
+            text-transform: uppercase;
+            letter-spacing: 0.6px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 8px;
+        }
+        .btn-mini {
+            background: var(--card);
+            color: var(--text);
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            padding: 3px 9px;
+            font-size: 12px;
+            cursor: pointer;
+        }
+        .btn-mini:hover { border-color: var(--accent); color: var(--accent); }
+
+        .session-list { display: flex; flex-direction: column; gap: 6px; max-height: 170px; overflow-y: auto; }
+        .session-item {
+            background: var(--card);
+            border: 1px solid transparent;
+            border-radius: 8px;
+            padding: 8px 10px;
+            font-size: 13px;
+            cursor: pointer;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 6px;
+        }
+        .session-item:hover { border-color: var(--border); }
+        .session-item.active { border-color: var(--accent); background: rgba(79,140,255,0.12); }
+        .session-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+        .session-del { color: var(--muted); background: none; border: none; cursor: pointer; font-size: 14px; }
+        .session-del:hover { color: var(--danger); }
+
+        /* 考生画像表单 */
+        .profile-card {
+            background: var(--card);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            padding: 12px;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+        .field-row { display: flex; gap: 8px; }
+        .field { display: flex; flex-direction: column; gap: 3px; flex: 1; }
+        .field label { font-size: 11px; color: var(--muted); }
+        .field input, .field select {
+            width: 100%;
+            background: var(--bg);
+            color: var(--text);
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            padding: 6px 8px;
+            font-size: 12px;
+        }
+        .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+        .chip {
+            font-size: 11px;
+            padding: 3px 9px;
+            border-radius: 999px;
+            border: 1px solid var(--border);
+            background: var(--bg);
+            color: var(--muted);
+            cursor: pointer;
+            user-select: none;
+        }
+        .chip.selected { background: rgba(79,140,255,0.2); border-color: var(--accent); color: var(--text); }
+        .btn-primary {
+            background: var(--accent);
+            color: #fff;
+            border: none;
+            border-radius: 7px;
+            padding: 7px 12px;
+            font-size: 12px;
+            font-weight: 600;
+            cursor: pointer;
+        }
+        .btn-primary:hover { background: var(--accent-hover); }
+
+        /* 子代理卡片 */
+        .agent-list { display: flex; flex-direction: column; gap: 8px; }
+        .agent-card {
+            background: var(--card);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 9px 10px;
+            font-size: 12px;
+        }
+        .agent-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
+        .badge { font-size: 10px; padding: 1px 7px; border-radius: 999px; font-weight: 600; }
+        .badge.online { background: rgba(46,204,113,0.18); color: var(--ok); }
+        .badge.offline { background: rgba(239,83,80,0.18); color: var(--danger); }
+        .agent-desc { color: var(--muted); font-size: 11px; line-height: 1.4; }
+
+        /* 主聊天区 */
+        .main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+        .topbar {
+            height: 54px;
+            padding: 0 20px;
+            border-bottom: 1px solid var(--border);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            background: var(--panel);
+        }
+        .topbar-title { font-size: 14px; font-weight: 600; }
+        .topbar-actions { display: flex; gap: 8px; }
+
+        .messages {
+            flex: 1;
+            overflow-y: auto;
+            padding: 20px 24px;
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+        }
+        .msg { max-width: 860px; width: 100%; margin: 0 auto; display: flex; flex-direction: column; gap: 4px; }
+        .msg-role { font-size: 11px; color: var(--muted); }
+        .msg-bubble {
+            padding: 12px 16px;
+            border-radius: 12px;
+            line-height: 1.7;
+            font-size: 14px;
+            word-break: break-word;
+        }
+        .msg.user .msg-bubble {
+            background: rgba(79,140,255,0.18);
+            border: 1px solid rgba(79,140,255,0.35);
+            align-self: flex-end;
+            max-width: 78%;
+            white-space: pre-wrap;
+        }
+        .msg.user .msg-role { align-self: flex-end; }
+        .msg.assistant .msg-bubble {
+            background: var(--panel);
+            border: 1px solid var(--border);
+        }
+        .msg.assistant .msg-bubble h1,
+        .msg.assistant .msg-bubble h2,
+        .msg.assistant .msg-bubble h3 { margin: 10px 0 6px; font-size: 15px; }
+        .msg.assistant .msg-bubble p { margin: 6px 0; }
+        .msg.assistant .msg-bubble ul, .msg.assistant .msg-bubble ol { padding-left: 20px; margin: 6px 0; }
+        .msg.assistant .msg-bubble pre {
+            background: #0b0f14;
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 10px 12px;
+            overflow-x: auto;
+            margin: 8px 0;
+        }
+        .msg.assistant .msg-bubble code {
+            font-family: "Cascadia Code", Consolas, monospace;
+            font-size: 13px;
+        }
+        .msg.assistant .msg-bubble table {
+            border-collapse: collapse;
+            width: 100%;
+            margin: 8px 0;
+            font-size: 13px;
+        }
+        .msg.assistant .msg-bubble th, .msg.assistant .msg-bubble td {
+            border: 1px solid var(--border);
+            padding: 6px 10px;
+            text-align: left;
+        }
+        .msg.assistant .msg-bubble th { background: var(--card); }
+
+        .quick-bar {
+            max-width: 860px;
+            width: 100%;
+            margin: 0 auto 8px;
+            padding: 0 24px;
+            display: flex;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+        .quick-btn {
+            background: var(--panel);
+            color: var(--muted);
+            border: 1px solid var(--border);
+            border-radius: 999px;
+            padding: 5px 12px;
+            font-size: 12px;
+            cursor: pointer;
+        }
+        .quick-btn:hover { border-color: var(--accent); color: var(--text); }
+
+        .composer {
+            border-top: 1px solid var(--border);
+            background: var(--panel);
+            padding: 14px 24px;
+        }
+        .composer-inner {
+            max-width: 860px;
+            margin: 0 auto;
+            display: flex;
+            gap: 10px;
+            align-items: flex-end;
+        }
+        .composer textarea {
+            flex: 1;
+            background: var(--bg);
+            color: var(--text);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            padding: 10px 14px;
+            font-size: 14px;
+            resize: none;
+            min-height: 44px;
+            max-height: 160px;
+            font-family: inherit;
+        }
+        .composer textarea:focus { outline: none; border-color: var(--accent); }
+        .send-btn {
+            height: 44px;
+            padding: 0 20px;
+            background: var(--accent);
+            color: #fff;
+            border: none;
+            border-radius: 10px;
+            font-size: 14px;
+            font-weight: 600;
+            cursor: pointer;
+        }
+        .send-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+        .toast { font-size: 11px; color: var(--ok); min-height: 15px; }
+    </style>
 </head>
 <body>
-  <div class="shell">
-    <!-- 移动端抽屉遮罩 -->
-    <div class="scrim" id="scrim" aria-hidden="true"></div>
-
-    <!-- 侧栏：品牌 / 新建对话 / 历史会话 / 用户区 -->
-    <aside class="sidebar" id="sidebar" aria-label="会话与导航">
-      <a class="brand" href="/" aria-label="智能教育辅助平台首页">
-        <span class="brand-mark" aria-hidden="true">
-          <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
-            <path d="M8 8L16 8M8 8L12 16M16 8L12 16"></path>
-            <circle cx="8" cy="8" r="1.8" fill="currentColor" stroke="none"></circle>
-            <circle cx="16" cy="8" r="1.8" fill="currentColor" stroke="none"></circle>
-            <circle cx="12" cy="16" r="1.8" fill="currentColor" stroke="none"></circle>
-          </svg>
-        </span>
-        <span class="brand-name">智能教育辅助平台</span>
-      </a>
-
-      <button class="new-thread" id="new-thread" type="button">
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
-          <path d="M12 5v14M5 12h14"></path>
-        </svg>
-        新建对话
-      </button>
-
-      <!-- 会话列表由 app.js 渲染 -->
-      <nav class="thread-section" aria-label="历史会话">
-        <ul class="thread-list" id="thread-list"></ul>
-      </nav>
-
-      <div class="sidebar-foot">
-        <div class="user-row">
-          <div class="user-avatar" id="user-avatar" aria-hidden="true">·</div>
-          <div class="user-name" id="user-name">访客</div>
-          <button class="theme-toggle" id="theme-toggle" type="button">深色</button>
+    <aside class="sidebar">
+        <div class="brand">
+            <h1>edu · 408 辅导</h1>
+            <span>A2A + MCP</span>
         </div>
-        <div class="foot-actions">
-          <button class="logout" id="logout" type="button">退出登录</button>
+
+        <!-- 会话列表 -->
+        <div>
+            <div class="section-title">
+                <span>学习会话</span>
+                <button class="btn-mini" onclick="createNewSession()">+ 新会话</button>
+            </div>
+            <div id="sessionList" class="session-list"></div>
         </div>
-      </div>
+
+        <!-- 考生画像 -->
+        <div>
+            <div class="section-title"><span>考生画像</span></div>
+            <div class="profile-card">
+                <div class="field-row">
+                    <div class="field">
+                        <label>考研年份</label>
+                        <input id="pExamYear" type="number" placeholder="如 2027">
+                    </div>
+                    <div class="field">
+                        <label>408 目标分</label>
+                        <input id="pTargetScore" type="number" placeholder="0-150">
+                    </div>
+                </div>
+                <div class="field">
+                    <label>目标院校</label>
+                    <input id="pTargetSchool" type="text" placeholder="如 浙江大学">
+                </div>
+                <div class="field-row">
+                    <div class="field">
+                        <label>备考阶段</label>
+                        <select id="pStage">
+                            <option value="foundation">基础阶段</option>
+                            <option value="enhance">强化阶段</option>
+                            <option value="sprint">冲刺阶段</option>
+                        </select>
+                    </div>
+                    <div class="field">
+                        <label>每日时长(分)</label>
+                        <input id="pDailyMin" type="number" placeholder="120">
+                    </div>
+                </div>
+                <div class="field">
+                    <label>辅导风格</label>
+                    <select id="pTutorMode">
+                        <option value="direct">直接解答</option>
+                        <option value="socratic">苏格拉底引导</option>
+                    </select>
+                </div>
+                <div class="field">
+                    <label>薄弱科目</label>
+                    <div class="chips" id="weakChips">
+                        <span class="chip" data-sub="ds" onclick="toggleChip(this)">数据结构 ds</span>
+                        <span class="chip" data-sub="co" onclick="toggleChip(this)">计组 co</span>
+                        <span class="chip" data-sub="os" onclick="toggleChip(this)">操作系统 os</span>
+                        <span class="chip" data-sub="cn" onclick="toggleChip(this)">计网 cn</span>
+                    </div>
+                </div>
+                <button class="btn-primary" onclick="saveProfile()">保存画像</button>
+                <div id="profileToast" class="toast"></div>
+            </div>
+        </div>
+
+        <!-- A2A 子代理状态 -->
+        <div>
+            <div class="section-title">
+                <span>A2A 子代理</span>
+                <button class="btn-mini" onclick="loadAgents()">刷新</button>
+            </div>
+            <div id="agentList" class="agent-list"></div>
+        </div>
     </aside>
 
-    <!-- 主区：头部 / 消息列 / 输入栏 -->
-    <main class="content">
-      <header class="content-head">
-        <button
-          class="icon-btn menu-btn"
-          id="menu-btn"
-          type="button"
-          aria-label="打开会话列表"
-          aria-controls="sidebar"
-          aria-expanded="false"
-        >
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-            <path d="M4 7h16M4 12h16M4 17h16"></path>
-          </svg>
-        </button>
+    <main class="main">
+        <header class="topbar">
+            <div id="currentSessionLabel" class="topbar-title">当前会话</div>
+            <div class="topbar-actions">
+                <button class="btn-mini" onclick="clearCurrentSession()">清空当前对话</button>
+            </div>
+        </header>
 
-        <div class="content-head__main">
-          <h1 class="thread-title" id="thread-title">新对话</h1>
-          <p class="thread-sub">408 考研 · 讲解 / 出题 / 批改</p>
+        <section id="messages" class="messages"></section>
+
+        <div class="quick-bar">
+            <button class="quick-btn" onclick="quickAsk('把 -12.375 转成 IEEE 754 单精度十六进制，并拆解符号位、阶码和尾数')">IEEE 754 计算</button>
+            <button class="quick-btn" onclick="quickAsk('把 192.168.1.0/24 划成 /26 子网，给出每个子网范围')">CIDR 子网划分</button>
+            <button class="quick-btn" onclick="quickAsk('32 位主存地址，32KB 4 路组相联 Cache，块大小 64B，请划分 Tag/Index/Offset 位数')">Cache 地址划分</button>
+            <button class="quick-btn" onclick="quickAsk('通俗对比操作系统中虚拟内存、页表与 TLB 的协作流程')">虚拟内存与 TLB</button>
+            <button class="quick-btn" onclick="quickAsk('帮我看看今天到期的错题和今日复习任务')">今日错题与任务</button>
         </div>
 
-        <!-- 模型两级选择与后端状态，均由 app.js 填充 -->
-        <div class="content-head__meta">
-          <select class="model-select model-select--gateway" id="gateway-select" aria-label="选择厂商">
-            <option value="">厂商</option>
-          </select>
-          <select class="model-select" id="model-select" aria-label="选择模型">
-            <option value="">模型</option>
-          </select>
-          <span class="health-dot" id="health-dot" role="status" data-state="checking">
-            <span class="health-dot__dot" aria-hidden="true"></span>
-            <span class="health-dot__text" id="health-text">检测中</span>
-          </span>
-        </div>
-      </header>
-
-      <!-- 消息流：role=log 会在追加内容时向读屏播报 -->
-      <div class="messages" id="messages" role="log" aria-label="对话消息">
-        <div class="empty-hint">
-          <h2>你好，欢迎使用智能教育辅助平台</h2>
-          <p>408 考研知识点讲解、练习与批改，回答都会标注教材出处。</p>
-
-          <div class="starter-grid">
-            <button class="starter" type="button" data-action="ask">
-              <span class="starter-icon" aria-hidden="true">
-                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M4 19.5V5a2 2 0 0 1 2-2h11a1 1 0 0 1 1 1v14"></path>
-                  <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H18"></path>
-                  <path d="M8 7h6"></path>
-                </svg>
-              </span>
-              <span class="starter-title">讲解知识点</span>
-              <span class="starter-desc">进程与线程的区别</span>
-            </button>
-
-            <button class="starter" type="button" data-action="quiz">
-              <span class="starter-icon" aria-hidden="true">
-                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M9 6h11M9 12h11M9 18h11"></path>
-                  <path d="M4 6h.01M4 12h.01M4 18h.01"></path>
-                </svg>
-              </span>
-              <span class="starter-title">出一套练习</span>
-              <span class="starter-desc">计算机组成原理选择题</span>
-            </button>
-
-            <button class="starter" type="button" data-action="grade">
-              <span class="starter-icon" aria-hidden="true">
-                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M20 6 9 17l-5-5"></path>
-                </svg>
-              </span>
-              <span class="starter-title">批改答案</span>
-              <span class="starter-desc">粘贴题目与作答，分析错因</span>
-            </button>
-          </div>
-        </div>
-      </div>
-
-      <!-- 输入栏：Enter 发送、Shift + Enter 换行，逻辑在 app.js -->
-      <form class="composer" id="chat-form">
-        <div class="composer-box">
-          <textarea
-            id="chat-input"
-            rows="1"
-            placeholder="输入问题，Enter 发送，Shift + Enter 换行"
-            aria-label="输入问题"
-            autocomplete="off"
-          ></textarea>
-          <button class="send-btn" id="send-btn" type="submit" aria-label="发送">
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M12 19V5M5 12l7-7 7 7"></path>
-            </svg>
-          </button>
-          <button class="send-btn stop-btn" id="stop-btn" type="button" aria-label="停止生成" hidden>
-            <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor">
-              <rect x="7" y="7" width="10" height="10" rx="2"></rect>
-            </svg>
-          </button>
-        </div>
-      </form>
+        <footer class="composer">
+            <div class="composer-inner">
+                <textarea id="inputBox" rows="1" placeholder="输入 408 概念、计算题、刷题/批改或复习计划需求（Enter 发送，Shift+Enter 换行）"></textarea>
+                <button id="sendBtn" class="send-btn" onclick="sendMessage()">发送</button>
+            </div>
+        </footer>
     </main>
-  </div>
 
-  <script type="module" src="/app.js"></script>
+    <script>
+        let currentSessionId = null;
+        let isStreaming = false;
+
+        function escapeHtml(str) {
+            return (str || '').replace(/[&<>"']/g, c => ({
+                '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+            }[c]));
+        }
+
+        function renderMarkdownInto(el, text) {
+            if (window.marked) {
+                el.innerHTML = marked.parse(text || '');
+                if (window.hljs) {
+                    el.querySelectorAll('pre code').forEach(block => hljs.highlightElement(block));
+                }
+                if (window.renderMathInElement) {
+                    renderMathInElement(el, {
+                        delimiters: [
+                            { left: '$$', right: '$$', display: true },
+                            { left: '$', right: '$', display: false },
+                            { left: '\\[', right: '\\]', display: true },
+                            { left: '\\(', right: '\\)', display: false },
+                        ],
+                        throwOnError: false,
+                    });
+                }
+            } else {
+                el.innerHTML = escapeHtml(text || '').replace(/\n/g, '<br>');
+            }
+        }
+
+        function appendMessage(role, content) {
+            const box = document.getElementById('messages');
+            const wrapper = document.createElement('div');
+            wrapper.className = `msg ${role}`;
+            const roleEl = document.createElement('div');
+            roleEl.className = 'msg-role';
+            roleEl.textContent = role === 'user' ? '考生' : 'edu 辅导助手';
+            const bubble = document.createElement('div');
+            bubble.className = 'msg-bubble';
+            if (role === 'assistant') {
+                renderMarkdownInto(bubble, content);
+            } else {
+                bubble.textContent = content;
+            }
+            wrapper.appendChild(roleEl);
+            wrapper.appendChild(bubble);
+            box.appendChild(wrapper);
+            box.scrollTop = box.scrollHeight;
+            return bubble;
+        }
+
+        function renderEmptyWelcome() {
+            const box = document.getElementById('messages');
+            box.innerHTML = '';
+            appendMessage(
+                'assistant',
+                '你好！我是 **edu 考研 408 智能辅导助手**，支持：\n\n' +
+                '- **概念与考纲辅导**（`ConceptTutor`）：数据结构 / 计组 / 操作系统 / 计网精讲与对比\n' +
+                '- **刷题、批改与确定性计算**（`ProblemTutor`）：IEEE 754、原反补移码、CIDR 子网、Cache 地址划分、查题/出题/批改\n' +
+                '- **错题本与复习规划**（`StudyCoach`）：错题 SM-2 复习调度、薄弱点诊断、每日学习任务\n\n' +
+                '你可以直接提问，或点击下方快捷示例开始。'
+            );
+        }
+
+        async function loadAgents() {
+            const list = document.getElementById('agentList');
+            try {
+                const res = await fetch('/api/agents');
+                const json = await res.json();
+                const agents = json.data || [];
+                list.innerHTML = agents.map(a => `
+                    <div class="agent-card">
+                        <div class="agent-head">
+                            <strong>${escapeHtml(a.name)}</strong>
+                            <span class="badge ${a.status === '在线' ? 'online' : 'offline'}">${escapeHtml(a.status)}</span>
+                        </div>
+                        <div class="agent-desc">${escapeHtml(a.description || a.url)}</div>
+                    </div>
+                `).join('');
+            } catch (e) {
+                list.innerHTML = '<div class="agent-desc">加载子代理状态失败</div>';
+            }
+        }
+
+        async function loadSessions() {
+            try {
+                const res = await fetch('/api/sessions');
+                const json = await res.json();
+                const sessions = json.data || [];
+                const container = document.getElementById('sessionList');
+                container.innerHTML = sessions.map(s => `
+                    <div class="session-item ${s.session_id === currentSessionId ? 'active' : ''}" onclick="switchSession('${s.session_id}')">
+                        <span class="session-title">${escapeHtml(s.title || '新学习会话')}</span>
+                        <button class="session-del" title="归档会话" onclick="event.stopPropagation(); archiveSession('${s.session_id}')">&times;</button>
+                    </div>
+                `).join('');
+            } catch (e) {
+                console.error('加载会话失败', e);
+            }
+        }
+
+        function fillProfileForm(p) {
+            if (!p) return;
+            document.getElementById('pExamYear').value = p.exam_year ?? '';
+            document.getElementById('pTargetScore').value = p.target_score_408 ?? '';
+            document.getElementById('pTargetSchool').value = p.target_school ?? '';
+            document.getElementById('pStage').value = p.study_stage || 'foundation';
+            document.getElementById('pDailyMin').value = p.daily_minutes ?? '';
+            document.getElementById('pTutorMode').value = p.tutor_mode || 'direct';
+            const weak = new Set(p.weak_subjects || []);
+            document.querySelectorAll('#weakChips .chip').forEach(el => {
+                el.classList.toggle('selected', weak.has(el.dataset.sub));
+            });
+        }
+
+        async function loadMemory(sessionId = null) {
+            const url = sessionId ? `/api/memory?session_id=${encodeURIComponent(sessionId)}` : '/api/memory';
+            const res = await fetch(url);
+            const json = await res.json();
+            const data = json.data || {};
+            currentSessionId = data.session_id || currentSessionId;
+            document.getElementById('currentSessionLabel').textContent =
+                data.session_title ? `会话：${data.session_title}` : `会话：${currentSessionId || '默认'}`;
+            fillProfileForm(data.user_profile);
+
+            const msgs = data.short_term_messages || [];
+            const box = document.getElementById('messages');
+            box.innerHTML = '';
+            if (msgs.length === 0) {
+                renderEmptyWelcome();
+            } else {
+                msgs.forEach(m => appendMessage(m.role, m.content));
+            }
+            await loadSessions();
+        }
+
+        async function createNewSession() {
+            const res = await fetch('/api/sessions', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({})
+            });
+            const json = await res.json();
+            if (json.data && json.data.session_id) {
+                await loadMemory(json.data.session_id);
+            }
+        }
+
+        async function switchSession(sessionId) {
+            if (sessionId === currentSessionId) return;
+            await loadMemory(sessionId);
+        }
+
+        async function archiveSession(sessionId) {
+            await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/archive`, { method: 'POST' });
+            if (sessionId === currentSessionId) {
+                currentSessionId = null;
+                await loadMemory();
+            } else {
+                await loadSessions();
+            }
+        }
+
+        async function clearCurrentSession() {
+            await fetch('/api/memory/clear', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ session_id: currentSessionId, clear_profile: false })
+            });
+            renderEmptyWelcome();
+        }
+
+        function toggleChip(el) {
+            el.classList.toggle('selected');
+        }
+
+        async function saveProfile() {
+            const weak = Array.from(document.querySelectorAll('#weakChips .chip.selected')).map(el => el.dataset.sub);
+            const profile = {
+                exam_year: document.getElementById('pExamYear').value || null,
+                target_score_408: document.getElementById('pTargetScore').value || null,
+                target_school: document.getElementById('pTargetSchool').value.trim() || null,
+                study_stage: document.getElementById('pStage').value,
+                daily_minutes: document.getElementById('pDailyMin').value || null,
+                tutor_mode: document.getElementById('pTutorMode').value,
+                weak_subjects: weak,
+            };
+            await fetch('/api/memory/profile', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ profile, session_id: currentSessionId })
+            });
+            const toast = document.getElementById('profileToast');
+            toast.textContent = '考生画像已保存';
+            setTimeout(() => { toast.textContent = ''; }, 2000);
+        }
+
+        function quickAsk(text) {
+            const input = document.getElementById('inputBox');
+            input.value = text;
+            sendMessage();
+        }
+
+        async function sendMessage() {
+            if (isStreaming) return;
+            const input = document.getElementById('inputBox');
+            const text = input.value.trim();
+            if (!text) return;
+
+            input.value = '';
+            isStreaming = true;
+            document.getElementById('sendBtn').disabled = true;
+
+            appendMessage('user', text);
+            const assistantBubble = appendMessage('assistant', '思考中...');
+            let accumulated = '';
+
+            try {
+                const response = await fetch('/api/chat/stream', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ message: text, session_id: currentSessionId })
+                });
+
+                const reader = response.body.getReader();
+                const decoder = new TextDecoder('utf-8');
+                let buffer = '';
+
+                while (true) {
+                    const { value, done } = await reader.read();
+                    if (done) break;
+                    buffer += decoder.decode(value, { stream: true });
+                    const lines = buffer.split('\n\n');
+                    buffer = lines.pop() || '';
+                    for (const line of lines) {
+                        if (!line.startsWith('data: ')) continue;
+                        const payload = line.slice(6).trim();
+                        if (payload === '[DONE]') continue;
+                        try {
+                            const obj = JSON.parse(payload);
+                            if (obj.chunk) {
+                                accumulated += obj.chunk;
+                                renderMarkdownInto(assistantBubble, accumulated);
+                                const box = document.getElementById('messages');
+                                box.scrollTop = box.scrollHeight;
+                            }
+                        } catch (_) {}
+                    }
+                }
+                if (!accumulated) {
+                    renderMarkdownInto(assistantBubble, '未收到有效回复，请检查后端与子代理服务日志。');
+                }
+                await loadSessions();
+            } catch (e) {
+                renderMarkdownInto(assistantBubble, `请求失败：${e.message}`);
+            } finally {
+                isStreaming = false;
+                document.getElementById('sendBtn').disabled = false;
+            }
+        }
+
+        document.getElementById('inputBox').addEventListener('keydown', e => {
+            if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                sendMessage();
+            }
+        });
+
+        window.addEventListener('DOMContentLoaded', () => {
+            loadAgents();
+            loadMemory();
+        });
+    </script>
 </body>
 </html>
